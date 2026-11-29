@@ -1375,78 +1375,54 @@
     var start = function () {
       if (window.__nkMetrikaStarted) return;
       window.__nkMetrikaStarted = true;
+
+      // Official stub queues ym(...) until tag.js boots. Without it, tag.js alone
+      // leaves window.ym undefined and never sends /watch hits (cabinet stays empty).
       try {
-        if (typeof window.ym === 'function') {
-          window.ym(Number(id), 'init', {
-            clickmap: true,
-            trackLinks: true,
-            accurateTrackBounce: true,
-            webvisor: false,
-          });
-          return;
-        }
+        window.ym =
+          window.ym ||
+          function () {
+            (window.ym.a = window.ym.a || []).push(arguments);
+          };
+        window.ym.l = 1 * new Date();
+        window.ym(Number(id), 'init', {
+          clickmap: true,
+          trackLinks: true,
+          accurateTrackBounce: true,
+          webvisor: false,
+        });
       } catch (_e0) {
-        /* continue to inject */
+        return;
       }
 
-      var settled = false;
+      if (document.querySelector('script[src*="mc.yandex.ru/metrika/tag.js"]')) return;
+
       var scriptEl = document.createElement('script');
       scriptEl.async = true;
-      scriptEl.defer = true;
       scriptEl.src = 'https://mc.yandex.ru/metrika/tag.js';
-
-      var timer = setTimeout(function () {
-        if (settled) return;
-        settled = true;
-        try {
-          if (scriptEl.parentNode) scriptEl.parentNode.removeChild(scriptEl);
-        } catch (_e1) {
-          /* ignore */
-        }
-      }, 4000);
-
-      scriptEl.onload = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        try {
-          if (typeof window.ym === 'function') {
-            window.ym(Number(id), 'init', {
-              clickmap: true,
-              trackLinks: true,
-              accurateTrackBounce: true,
-              webvisor: false,
-            });
-          }
-        } catch (_e2) {
-          /* ignore */
-        }
-      };
-      scriptEl.onerror = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-      };
+      // Soft deadline only: never remove the tag (aborting download killed hits on
+      // slow VK/mobile). Chat already booted; webvisor stays off for iOS WebView.
+      scriptEl.setAttribute('data-nk-metrika', id);
 
       try {
-        (document.body || document.documentElement).appendChild(scriptEl);
-      } catch (_e3) {
-        settled = true;
-        clearTimeout(timer);
+        (document.head || document.body || document.documentElement).appendChild(scriptEl);
+      } catch (_e1) {
+        /* ignore — stub init already queued; pixel noscript remains as fallback */
       }
     };
 
-    // After first paint / chat boot: idle + short delay so iOS loading bar can finish.
+    // After chat boot: brief idle so iOS loading bar can settle, then start tag.
+    // Keep delay short so bounce visits still record source/device.
     var delay = function () {
-      setTimeout(start, 2000);
+      setTimeout(start, 600);
     };
     try {
       if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(delay, { timeout: 4000 });
+        window.requestIdleCallback(delay, { timeout: 2000 });
       } else {
         delay();
       }
-    } catch (_e4) {
+    } catch (_e2) {
       delay();
     }
   }
