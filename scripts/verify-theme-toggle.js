@@ -29,7 +29,7 @@ const checks = [
   ['index FOUC key', /nutrikod_theme/, indexHtml],
   ['index FOUC migrate matrix', /t === 'matrix' \|\| t === 'terminal'/, indexHtml],
   ['index metrika preserved', /114157729/, indexHtml],
-  ['index cache bust', /style\.css\?v=20261122-quiet-bottom/, indexHtml],
+  ['index cache bust', /style\.css\?v=20261130-photo-chat/, indexHtml],
   ['index soft support footer', /id="support-cta"/, indexHtml],
   ['index soft support label', /Поддержать · донат/, indexHtml],
   ['index legal-support bottom line', /class="legal-support"/, indexHtml],

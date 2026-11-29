@@ -24,6 +24,7 @@ assert.match(privacyHtml, /lang="ru"/);
 assert.match(privacyHtml, /https:\/\/vk\.ru\/ai\.nutricode/);
 assert.match(privacyHtml, /Сообщество ВК/);
 assert.match(privacyHtml, /Что уходит в Gemini/);
+assert.match(privacyHtml, /фото/i);
 assert.match(privacyHtml, /История только в браузере/);
 assert.match(privacyHtml, /Без аккаунтов/);
 assert.match(privacyHtml, /Не медицинский совет/);
