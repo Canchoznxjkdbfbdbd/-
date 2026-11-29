@@ -50,6 +50,13 @@
   const termLinkRow = document.getElementById('term-link-row');
   const chatEl = document.querySelector('.chat');
   const sendBtn = document.getElementById('send');
+  const attachBtn = document.getElementById('attach');
+  const termAttachBtn = document.getElementById('term-attach');
+  const photoInput = document.getElementById('photo-input');
+  const photoPreview = document.getElementById('photo-preview');
+  const photoPreviewImg = document.getElementById('photo-preview-img');
+  const photoPreviewClear = document.getElementById('photo-preview-clear');
+  const photoPreviewHint = document.getElementById('photo-preview-hint');
   const clearChatBtn = document.getElementById('clear-chat');
   const communityVkLink = document.getElementById('community-vk');
   const termSupport = document.getElementById('term-support');
@@ -66,10 +73,17 @@
   /** @type {'default' | 'terminal'} */
   let activeTheme = 'default';
 
-  /** @type {{role: string, content: string}[]} */
+  /** @type {{role: string, content: string, image?: {mimeType: string, data: string}}[]} */
   let history = [];
   let streaming = false;
   let partnerShown = false;
+  /** Pending photo for the next send (not stored in localStorage). */
+  /** @type {{mimeType: string, data: string, previewUrl: string}|null} */
+  let pendingPhoto = null;
+  const PHOTO_PLACEHOLDER = '[Фото]';
+  const PHOTO_MAX_EDGE = 1600;
+  const PHOTO_JPEG_QUALITY = 0.82;
+  const PHOTO_MAX_BYTES = 3_500_000;
   let donateUrl = DONATE_URL_DEFAULT;
   let communityVkUrl = COMMUNITY_VK_URL_DEFAULT;
   /** @type {{enabled:boolean,admitadBase:string,erid:string,searchPrefix:string,disclaimer:string,legalName:string,inn:string}} */
@@ -213,12 +227,149 @@
     partnerShown = false;
     userTurns = 0;
     if (input) input.value = '';
+    clearPendingPhoto();
     clearTermCapture();
     if (HistoryStore) HistoryStore.clear(window.localStorage);
     clearTermLinkDock();
     syncSessionChrome();
     syncTermLive();
     focusActiveTypeIn();
+  }
+
+  function syncAttachButtons() {
+    const has = Boolean(pendingPhoto);
+    [attachBtn, termAttachBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.disabled = streaming;
+      btn.classList.toggle('has-photo', has);
+      btn.setAttribute('aria-pressed', has ? 'true' : 'false');
+    });
+  }
+
+  function clearPendingPhoto() {
+    if (pendingPhoto && pendingPhoto.previewUrl) {
+      try {
+        URL.revokeObjectURL(pendingPhoto.previewUrl);
+      } catch {
+        /* ignore */
+      }
+    }
+    pendingPhoto = null;
+    if (photoInput) photoInput.value = '';
+    if (photoPreview) photoPreview.hidden = true;
+    if (photoPreviewImg) photoPreviewImg.removeAttribute('src');
+    if (photoPreviewHint) {
+      photoPreviewHint.textContent = 'Фото уйдёт в ответ вместе с текстом';
+    }
+    syncAttachButtons();
+  }
+
+  function setPendingPhoto(photo) {
+    if (pendingPhoto && pendingPhoto.previewUrl && pendingPhoto.previewUrl !== photo.previewUrl) {
+      try {
+        URL.revokeObjectURL(pendingPhoto.previewUrl);
+      } catch {
+        /* ignore */
+      }
+    }
+    pendingPhoto = photo;
+    if (photoInput) photoInput.value = '';
+    if (photoPreview && photoPreviewImg) {
+      photoPreviewImg.src = photo.previewUrl;
+      photoPreview.hidden = false;
+    }
+    if (photoPreviewHint) {
+      photoPreviewHint.textContent = 'Можно добавить подпись или отправить одно фото';
+    }
+    syncAttachButtons();
+  }
+
+  /**
+   * Compress / resize a File to JPEG/PNG/WebP base64 under server byte cap.
+   * @param {File} file
+   * @returns {Promise<{mimeType: string, data: string, previewUrl: string}>}
+   */
+  function prepareChatPhoto(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\//i.test(file.type || '')) {
+        reject(new Error('Нужен файл изображения'));
+        return;
+      }
+      const previewUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let { width, height } = img;
+          const maxEdge = Math.max(width, height);
+          const scale = maxEdge > PHOTO_MAX_EDGE ? PHOTO_MAX_EDGE / maxEdge : 1;
+          width = Math.max(1, Math.round(width * scale));
+          height = Math.max(1, Math.round(height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(previewUrl);
+            reject(new Error('Не удалось обработать фото'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const srcType = String(file.type || '').toLowerCase();
+          const preferPng = srcType === 'image/png' || srcType === 'image/gif';
+          const mimeType = preferPng ? 'image/png' : 'image/jpeg';
+          const quality = preferPng ? undefined : PHOTO_JPEG_QUALITY;
+          let dataUrl = canvas.toDataURL(mimeType, quality);
+          // If still huge, force JPEG and shrink again.
+          const rawB64 = dataUrl.split(',')[1] || '';
+          const approxBytes = Math.floor((rawB64.length * 3) / 4);
+          if (approxBytes > PHOTO_MAX_BYTES || dataUrl.length > 5_500_000) {
+            const shrink = Math.sqrt(PHOTO_MAX_BYTES / Math.max(approxBytes, 1));
+            const w2 = Math.max(1, Math.round(width * Math.min(1, shrink)));
+            const h2 = Math.max(1, Math.round(height * Math.min(1, shrink)));
+            canvas.width = w2;
+            canvas.height = h2;
+            ctx.drawImage(img, 0, 0, w2, h2);
+            dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          }
+          const parts = dataUrl.split(',');
+          const data = parts[1] || '';
+          const outMime = (parts[0].match(/data:(image\/[a-z0-9.+-]+);/i) || [])[1] || 'image/jpeg';
+          if (!data) {
+            URL.revokeObjectURL(previewUrl);
+            reject(new Error('Пустое фото'));
+            return;
+          }
+          const outBytes = Math.floor((data.length * 3) / 4);
+          if (outBytes > PHOTO_MAX_BYTES) {
+            URL.revokeObjectURL(previewUrl);
+            reject(new Error('Фото слишком большое — выберите кадр полегче'));
+            return;
+          }
+          resolve({ mimeType: outMime, data, previewUrl });
+        } catch (err) {
+          URL.revokeObjectURL(previewUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(previewUrl);
+        reject(new Error('Не удалось прочитать фото'));
+      };
+      img.src = previewUrl;
+    });
+  }
+
+  async function onPhotoSelected(file) {
+    if (!file || streaming) return;
+    try {
+      const photo = await prepareChatPhoto(file);
+      setPendingPhoto(photo);
+      focusActiveTypeIn();
+    } catch (err) {
+      clearPendingPhoto();
+      const msg = err && err.message ? err.message : 'Не удалось прикрепить фото';
+      addMessage('assistant', msg, { notice: true });
+    }
   }
 
   function renderRestoredHistory(saved) {
@@ -1297,12 +1448,22 @@
       wrap.appendChild(fb);
     }
 
+    if (role === 'user' && opts.photoUrl) {
+      const img = document.createElement('img');
+      img.className = 'msg-photo';
+      img.src = opts.photoUrl;
+      img.alt = 'Прикреплённое фото';
+      bubble.appendChild(img);
+    }
+
     if (role === 'assistant' && !opts.notice && !opts.error) {
       fillAssistantBubble(bubble, text, wrap);
     } else if (role === 'assistant' && activeTheme === 'terminal') {
       bubble.textContent = formatTerminalPlain(text);
     } else {
-      bubble.textContent = text;
+      // Photo-only user turn: image is enough — skip redundant «[Фото]» label.
+      const skipLabel = role === 'user' && opts.photoUrl && (!text || text === PHOTO_PLACEHOLDER);
+      if (!skipLabel) bubble.appendChild(document.createTextNode(text || ''));
     }
 
     messagesEl.appendChild(wrap);
@@ -1648,7 +1809,8 @@
 
   async function streamReply() {
     streaming = true;
-    sendBtn.disabled = true;
+    if (sendBtn) sendBtn.disabled = true;
+    syncAttachButtons();
     syncSessionChrome();
     syncTermLive();
 
@@ -1819,10 +1981,25 @@
     };
 
     try {
+      // History keeps text only; re-attach pending photo solely on the latest user turn for Gemini.
+      const payloadMessages = history.map((m, i) => {
+        const row = { role: m.role, content: m.content };
+        if (
+          i === history.length - 1 &&
+          m.role === 'user' &&
+          m.image &&
+          m.image.data &&
+          m.image.mimeType
+        ) {
+          row.image = { mimeType: m.image.mimeType, data: m.image.data };
+        }
+        return row;
+      });
+
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ messages: history, allowPartner, mode: selectedMode }),
+        body: JSON.stringify({ messages: payloadMessages, allowPartner, mode: selectedMode }),
       });
 
       if (!res.ok || !res.body) {
@@ -1853,6 +2030,10 @@
         // Persist without [[tags]] on first soft reply so restore can't resurrect chips.
         const content = allowChipsThisReply ? full : stripBracketTags(full);
         history.push({ role: 'assistant', content });
+        // Drop image bytes from memory after a successful reply (localStorage never had them).
+        for (const m of history) {
+          if (m && m.image) delete m.image;
+        }
         persistChat();
         paint();
       } else if (!wrap.classList.contains('error')) {
@@ -1885,7 +2066,8 @@
       }
       bubble.classList.remove('typing');
       streaming = false;
-      sendBtn.disabled = false;
+      if (sendBtn) sendBtn.disabled = false;
+      syncAttachButtons();
       syncSessionChrome();
       // Focus type-in (inline shell or default composer); do not scroll to cart.
       syncTermLive();
@@ -1896,13 +2078,27 @@
   async function sendUserText(text) {
     if (streaming) return;
     const value = String(text || '').trim();
-    if (!value) return;
+    const photo = pendingPhoto;
+    if (!value && !photo) return;
 
-    addMessage('user', value);
-    history.push({ role: 'user', content: value });
+    const content = value || PHOTO_PLACEHOLDER;
+    const previewUrl = photo ? photo.previewUrl : '';
+    addMessage('user', content, photo ? { photoUrl: previewUrl } : {});
+    const turn = { role: 'user', content };
+    if (photo) {
+      turn.image = { mimeType: photo.mimeType, data: photo.data };
+    }
+    history.push(turn);
     userTurns += 1;
+    // Persist text only — never put base64 into localStorage.
     persistChat();
-    input.value = '';
+    // Detach preview from pending state without revoking the bubble's object URL.
+    pendingPhoto = null;
+    if (photoInput) photoInput.value = '';
+    if (photoPreview) photoPreview.hidden = true;
+    if (photoPreviewImg) photoPreviewImg.removeAttribute('src');
+    syncAttachButtons();
+    if (input) input.value = '';
     clearTermCapture();
     autoGrow();
     syncTermLive();
@@ -1912,7 +2108,24 @@
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (streaming) return;
-    await sendUserText(input.value);
+    await sendUserText(input ? input.value : '');
+  });
+
+  function openPhotoPicker() {
+    if (streaming || !photoInput) return;
+    photoInput.click();
+  }
+
+  attachBtn?.addEventListener('click', openPhotoPicker);
+  termAttachBtn?.addEventListener('click', openPhotoPicker);
+  photoPreviewClear?.addEventListener('click', () => {
+    if (streaming) return;
+    clearPendingPhoto();
+    focusActiveTypeIn();
+  });
+  photoInput?.addEventListener('change', () => {
+    const file = photoInput.files && photoInput.files[0];
+    void onPhotoSelected(file);
   });
 
   starterChips.forEach((chip) => {

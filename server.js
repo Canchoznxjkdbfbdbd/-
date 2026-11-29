@@ -1212,7 +1212,11 @@ function modeOverlayBlock(mode) {
 ${mode.overlay}`;
 }
 
-app.use(express.json({ limit: '256kb' }));
+/**
+ * JSON body limit: text chat stays tiny; one photo as base64 needs a few MB.
+ * Cap is enforced again in normalizeChatImage (decoded bytes).
+ */
+app.use(express.json({ limit: process.env.CHAT_JSON_LIMIT || '6mb' }));
 
 /** PWA manifest: correct MIME for Chromium install / home-screen icons. */
 app.get('/manifest.webmanifest', (_req, res) => {
@@ -1487,6 +1491,81 @@ const MAX_MESSAGE_CHARS = Math.min(
   Math.max(Number(process.env.MAX_MESSAGE_CHARS) || 4000, 500),
   8000
 );
+/** Multimodal chat photo: mime allow-list + decoded byte cap (base64 is ~4/3 of this). */
+const CHAT_IMAGE_MIME_ALLOW = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_CHAT_IMAGE_BYTES = Math.min(
+  Math.max(Number(process.env.MAX_CHAT_IMAGE_BYTES) || 3_500_000, 200_000),
+  5_000_000
+);
+/** Only the latest user turn may carry an image (keeps Gemini payload lean). */
+const PHOTO_PLACEHOLDER_TEXT = '[Фото]';
+
+/**
+ * Validate optional chat image from the client.
+ * @param {unknown} raw
+ * @returns {{ mimeType: string, data: string } | null}
+ */
+function normalizeChatImage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const mimeType = String(raw.mimeType || raw.mime || '')
+    .trim()
+    .toLowerCase()
+    .split(';')[0];
+  if (!CHAT_IMAGE_MIME_ALLOW.has(mimeType)) return null;
+  let data = String(raw.data || '').trim();
+  // Allow data-URL prefix from some clients; keep pure base64 for Gemini.
+  const dataUrl = /^data:image\/[a-z0-9.+-]+;base64,/i.exec(data);
+  if (dataUrl) data = data.slice(dataUrl[0].length);
+  data = data.replace(/\s+/g, '');
+  if (!data || data.length < 32) return null;
+  // Rough decoded size without Buffer alloc of the whole string twice.
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  const approxBytes = Math.floor((data.length * 3) / 4) - padding;
+  if (approxBytes <= 0 || approxBytes > MAX_CHAT_IMAGE_BYTES) return null;
+  // Cheap sanity: base64 alphabet on head/tail (full-string regex on multi-MB is costly).
+  if (!/^[A-Za-z0-9+/]+$/.test(data.slice(0, 48))) return null;
+  if (!/^[A-Za-z0-9+/=]+$/.test(data.slice(-12))) return null;
+  return { mimeType, data };
+}
+
+/**
+ * Normalize web /api/chat messages: text (+ optional image on the last user turn only).
+ * Photo-only turns get a short placeholder so partner/mode helpers still see a string.
+ * @param {unknown} raw
+ * @returns {Array<{role: string, content: string, image?: {mimeType: string, data: string}}>}
+ */
+function normalizeChatMessages(raw) {
+  if (!Array.isArray(raw)) return [];
+  /** @type {Array<{role: string, content: string, image?: {mimeType: string, data: string}}>} */
+  const out = [];
+  for (const m of raw) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+    const image = m.role === 'user' ? normalizeChatImage(m.image) : null;
+    let content = typeof m.content === 'string' ? m.content.trim().slice(0, MAX_MESSAGE_CHARS) : '';
+    if (!content && image) content = PHOTO_PLACEHOLDER_TEXT;
+    if (!content) continue;
+    const row = { role: m.role, content };
+    if (image) row.image = image;
+    out.push(row);
+  }
+  const sliced = out.slice(-20);
+  // Drop images on every turn except the newest user message.
+  let lastUserIdx = -1;
+  for (let i = sliced.length - 1; i >= 0; i--) {
+    if (sliced[i].role === 'user') {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  return sliced.map((m, i) => {
+    if (i === lastUserIdx && m.image) return m;
+    if (m.image) {
+      const { image: _drop, ...rest } = m;
+      return rest;
+    }
+    return m;
+  });
+}
 /** Global Gemini in-flight ceiling shared by site + bot (same wallet). */
 const GEMINI_CONCURRENCY_MAX = Math.min(
   Math.max(Number(process.env.GEMINI_CONCURRENCY_MAX) || 4, 1),
@@ -2431,10 +2510,23 @@ function toGeminiContents(messages) {
   return messages
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .slice(-20)
-    .map((m) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content.slice(0, MAX_MESSAGE_CHARS) }],
-    }));
+    .map((m) => {
+      /** @type {Array<{text: string} | {inline_data: {mime_type: string, data: string}}>} */
+      const parts = [];
+      if (m.image && m.image.data && m.image.mimeType) {
+        parts.push({
+          inline_data: {
+            mime_type: m.image.mimeType,
+            data: m.image.data,
+          },
+        });
+      }
+      parts.push({ text: m.content.slice(0, MAX_MESSAGE_CHARS) });
+      return {
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts,
+      };
+    });
 }
 
 /** Strip API keys / long token-like blobs from logs. Never print secrets. */
@@ -2834,8 +2926,9 @@ async function generateGeminiReplyWithSlot({
     maxOutputTokens: MAX_OUTPUT_TOKENS,
   };
 
+  const hasImage = messages.some((m) => m && m.image && m.image.data);
   console.info(
-    `[gemini] ${logLabel} turns=${messages.length} mode=${resolvedMode.id}/${resolvedMode.source || 'n/a'} maxOutputTokens=${MAX_OUTPUT_TOKENS} chain=${GEMINI_MODEL_CHAIN.join(
+    `[gemini] ${logLabel} turns=${messages.length} image=${hasImage ? 'yes' : 'no'} mode=${resolvedMode.id}/${resolvedMode.source || 'n/a'} maxOutputTokens=${MAX_OUTPUT_TOKENS} chain=${GEMINI_MODEL_CHAIN.join(
       '→'
     )}`
   );
@@ -3010,20 +3103,7 @@ async function generateFullReply(input) {
 }
 
 app.post('/api/chat', chatLimiterMinute, chatLimiterBurst, async (req, res) => {
-  const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages : [];
-  const messages = rawMessages
-    .filter(
-      (m) =>
-        m &&
-        (m.role === 'user' || m.role === 'assistant') &&
-        typeof m.content === 'string' &&
-        m.content.trim()
-    )
-    .map((m) => ({
-      role: m.role,
-      content: String(m.content).trim().slice(0, MAX_MESSAGE_CHARS),
-    }))
-    .slice(-20);
+  const messages = normalizeChatMessages(req.body?.messages);
   const allowPartner = Boolean(req.body?.allowPartner);
   const mode = resolveChatMode(req.body?.mode, messages);
   const partner = pickPartner(messages, { allowPartner });
@@ -3450,6 +3530,12 @@ module.exports = {
   OVERLOAD_USER_MESSAGE,
   GEMINI_BUSY_USER_MESSAGE,
   MAX_MESSAGE_CHARS,
+  MAX_CHAT_IMAGE_BYTES,
+  CHAT_IMAGE_MIME_ALLOW,
+  PHOTO_PLACEHOLDER_TEXT,
+  normalizeChatImage,
+  normalizeChatMessages,
+  toGeminiContents,
   CHAT_RATE_MINUTE_MAX,
   CHAT_RATE_MINUTE_WINDOW_MS,
   CHAT_RATE_BURST_MAX,
