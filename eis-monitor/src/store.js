@@ -48,7 +48,10 @@ export function loadState() {
 export function saveState(patch) {
   const prev = loadState();
   const next = { ...prev, ...patch };
-  if (Array.isArray(patch.recentAppend)) {
+  if (Array.isArray(patch.recentReplace)) {
+    next.recent = patch.recentReplace.slice(0, MAX_RECENT);
+    delete next.recentReplace;
+  } else if (Array.isArray(patch.recentAppend)) {
     next.recent = [...patch.recentAppend, ...(prev.recent || [])].slice(0, MAX_RECENT);
     delete next.recentAppend;
   }

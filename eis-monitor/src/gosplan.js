@@ -24,6 +24,7 @@ export async function fetchPurchases({
   classifiers,
   limit,
   publishedAfter,
+  onlyActive = true,
   retries = 4,
 }) {
   const params = {
@@ -33,6 +34,16 @@ export async function fetchPurchases({
     classifier: classifiers,
   };
   if (publishedAfter) params.published_after = publishedAfter;
+
+  // 1 = идёт подача заявок (то, что ещё можно «играть»)
+  if (onlyActive) {
+    params.stage = 1;
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    // 44-ФЗ: дедлайн подачи ещё в будущем
+    if (String(law) !== "223") {
+      params.collecting_finished_after = nowIso;
+    }
+  }
 
   const url = buildUrl(law, params);
   const headers = { Accept: "application/json" };
@@ -89,6 +100,11 @@ function normalizePurchase(item, law) {
     region: item.region ?? null,
     okpd2: Array.isArray(okpd) ? okpd : [okpd].filter(Boolean),
     publishedAt: item.published_at || item.publishedAt || null,
+    deadlineAt:
+      item.collecting_finished_at ||
+      item.submission_close_at ||
+      item.collectingFinishedAt ||
+      null,
     stage: item.stage ?? null,
     customers: item.customers || (item.customer ? [item.customer] : []),
     deliveryPlaces: item.delivery_places || [],

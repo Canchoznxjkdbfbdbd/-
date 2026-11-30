@@ -11,6 +11,8 @@ const DEFAULTS = {
   laws: config.filters.laws,
   /** Свободный текстовый поиск по предмету (доп. к гео) — через | */
   directionKeywords: [],
+  /** Только тендеры, где ещё идёт подача заявок / дедлайн не прошёл */
+  onlyActive: true,
   label: "Комсомольск-на-Амуре · общестрой",
 };
 
@@ -29,6 +31,15 @@ function normalizeList(value, { numbers = false } = {}) {
   return [...new Set(arr.map(String))];
 }
 
+function asBool(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value === "boolean") return value;
+  const s = String(value).toLowerCase();
+  if (["1", "true", "yes", "on", "да"].includes(s)) return true;
+  if (["0", "false", "no", "off", "нет"].includes(s)) return false;
+  return fallback;
+}
+
 export function loadFilters() {
   try {
     const raw = JSON.parse(fs.readFileSync(FILTERS_FILE, "utf8"));
@@ -40,6 +51,7 @@ export function loadFilters() {
       geoKeywords: normalizeList(raw.geoKeywords ?? DEFAULTS.geoKeywords),
       laws: normalizeList(raw.laws ?? DEFAULTS.laws),
       directionKeywords: normalizeList(raw.directionKeywords ?? DEFAULTS.directionKeywords),
+      onlyActive: asBool(raw.onlyActive, DEFAULTS.onlyActive),
       label: String(raw.label || DEFAULTS.label),
     };
   } catch {
@@ -48,15 +60,18 @@ export function loadFilters() {
 }
 
 export function saveFilters(input = {}) {
+  const prev = loadFilters();
   const next = {
-    regions: normalizeList(input.regions ?? loadFilters().regions, { numbers: true }),
-    okpdPrefixes: normalizeList(input.okpdPrefixes ?? loadFilters().okpdPrefixes),
-    geoKeywords: normalizeList(input.geoKeywords ?? loadFilters().geoKeywords),
-    laws: normalizeList(input.laws ?? loadFilters().laws),
-    directionKeywords: normalizeList(
-      input.directionKeywords ?? loadFilters().directionKeywords
+    regions: normalizeList(input.regions ?? prev.regions, { numbers: true }),
+    okpdPrefixes: normalizeList(input.okpdPrefixes ?? prev.okpdPrefixes),
+    geoKeywords: normalizeList(input.geoKeywords ?? prev.geoKeywords),
+    laws: normalizeList(input.laws ?? prev.laws),
+    directionKeywords: normalizeList(input.directionKeywords ?? prev.directionKeywords),
+    onlyActive: asBool(
+      input.onlyActive !== undefined ? input.onlyActive : prev.onlyActive,
+      DEFAULTS.onlyActive
     ),
-    label: String(input.label ?? loadFilters().label ?? DEFAULTS.label),
+    label: String(input.label ?? prev.label ?? DEFAULTS.label),
     updatedAt: new Date().toISOString(),
   };
 
@@ -96,6 +111,7 @@ export const PRESETS = {
       "Бельго",
     ],
     directionKeywords: ["ремонт", "строительств", "сантех", "водоснаб", "отоплен", "канализа"],
+    onlyActive: true,
   },
   krai_stroi: {
     label: "Весь Хабаровский край · стройка",
@@ -104,6 +120,7 @@ export const PRESETS = {
     laws: ["44", "223"],
     geoKeywords: [],
     directionKeywords: ["ремонт", "строительств"],
+    onlyActive: true,
   },
   kna_only43: {
     label: "КнА · только ОКПД 43",
@@ -112,5 +129,6 @@ export const PRESETS = {
     laws: ["44", "223"],
     geoKeywords: ["Комсомольск", "Амурск", "Солнечный", "Хурба", "Пивань"],
     directionKeywords: [],
+    onlyActive: true,
   },
 };

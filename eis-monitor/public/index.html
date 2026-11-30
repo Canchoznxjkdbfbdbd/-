@@ -48,6 +48,15 @@
     .pill.on { background: #ccfbf1; border-color: #99f6e4; color: #115e59; }
     .pill.off { background: #f5f5f4; color: var(--muted); }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    label.check {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      color: var(--ink);
+      margin: 14px 0 4px;
+      cursor: pointer;
+    }
+    label.check input { width: auto; margin-top: 3px; }
     input, textarea, select {
       width: 100%;
       border: 1px solid var(--line);
@@ -98,6 +107,7 @@
         <li>Выбери пресет или поправь поля ниже (гео / ОКПД / слова направления).</li>
         <li>Нажми <em>Сохранить фильтры</em>.</li>
         <li><em>Проверить сейчас</em> — первый раз только запомнит базу; дальше придут только новые.</li>
+        <li>По умолчанию видны только тендеры, где ещё идёт подача заявок (не архив).</li>
         <li>Новые закупки сами уходят в Telegram / почту / WhatsApp (если ключи подключены).</li>
       </ol>
     </div>
@@ -147,6 +157,11 @@
       <label>Слова направления (ремонт, сантех, водоснаб…). Пусто = не фильтровать по словам</label>
       <textarea id="f-dir" placeholder="ремонт, строительств, сантех, водоснаб"></textarea>
 
+      <label class="check">
+        <input type="checkbox" id="f-active" checked />
+        Только тендеры, где ещё идёт подача заявок (не история)
+      </label>
+
       <div class="row">
         <button id="btn-save" type="button">Сохранить фильтры</button>
       </div>
@@ -191,6 +206,7 @@
       $("f-laws").value = joinList(f.laws);
       $("f-geo").value = joinList(f.geoKeywords);
       $("f-dir").value = joinList(f.directionKeywords);
+      $("f-active").checked = f.onlyActive !== false;
     }
     function readForm() {
       return {
@@ -200,6 +216,7 @@
         laws: $("f-laws").value,
         geoKeywords: $("f-geo").value,
         directionKeywords: $("f-dir").value,
+        onlyActive: $("f-active").checked,
       };
     }
 
@@ -245,7 +262,7 @@
           (p) => `<div class="item">
             <div><strong>${escapeHtml(p.objectInfo || "Без названия")}</strong>
               ${p.seeded ? '<span class="pill off">seed</span>' : ""}</div>
-            <div class="meta">ФЗ-${p.law} · ${money(p.maxPrice)} · ${(p.okpd2 || []).join(", ")} · ${p.publishedAt || ""}</div>
+            <div class="meta">ФЗ-${p.law} · ${money(p.maxPrice)} · ${(p.okpd2 || []).join(", ")} · опубл. ${p.publishedAt || "—}${p.deadlineAt ? " · подача до " + p.deadlineAt : ""}</div>
             <div><a href="${p.url}" target="_blank" rel="noopener">№ ${p.purchaseNumber}</a></div>
           </div>`
         )

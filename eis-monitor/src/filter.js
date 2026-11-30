@@ -12,7 +12,7 @@ function haystack(purchase) {
 }
 
 export function matchesGeo(purchase, keywords) {
-  if (!keywords?.length) return true; // пустой список = без гео-фильтра
+  if (!keywords?.length) return true;
   const text = haystack(purchase);
   return keywords.some((kw) => text.includes(String(kw).toLowerCase()));
 }
@@ -31,16 +31,33 @@ export function matchesOkpd(purchase, prefixes) {
   );
 }
 
-export function applyLocalFilters(purchases, filters = loadFilters()) {
-  return purchases.filter(
-    (p) =>
-      matchesOkpd(p, filters.okpdPrefixes) &&
-      matchesGeo(p, filters.geoKeywords) &&
-      matchesDirection(p, filters.directionKeywords)
-  );
+/** stage: 1 подача заявок, 2 комиссия, 3 завершена, 4 отменена */
+export function isStillPlayable(purchase) {
+  const stage = Number(purchase.stage);
+  if (stage === 3 || stage === 4) return false;
+  if (stage && stage !== 1 && stage !== 2) return false;
+
+  const deadline = purchase.deadlineAt;
+  if (deadline) {
+    const t = Date.parse(deadline);
+    if (!Number.isNaN(t) && t <= Date.now()) return false;
+  }
+
+  // Если дедлайна нет — оставляем только явную подачу заявок
+  if (!deadline && stage && stage !== 1) return false;
+  return true;
 }
 
-/** Classifiers for API: keep short list */
+export function applyLocalFilters(purchases, filters = loadFilters()) {
+  return purchases.filter((p) => {
+    if (!matchesOkpd(p, filters.okpdPrefixes)) return false;
+    if (!matchesGeo(p, filters.geoKeywords)) return false;
+    if (!matchesDirection(p, filters.directionKeywords)) return false;
+    if (filters.onlyActive !== false && !isStillPlayable(p)) return false;
+    return true;
+  });
+}
+
 export function apiClassifiers(filters = loadFilters()) {
   return filters.okpdPrefixes.slice(0, 5);
 }

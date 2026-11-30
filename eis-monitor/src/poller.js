@@ -37,6 +37,7 @@ export async function runPoll({ notify = true, seedOnly = false } = {}) {
         regions: filters.regions,
         classifiers,
         limit: config.fetchLimit,
+        onlyActive: filters.onlyActive !== false,
       });
       collected.push(...batch);
       console.log(`[poll] FZ-${law}: got ${batch.length} rows`);
@@ -93,13 +94,14 @@ export async function runPoll({ notify = true, seedOnly = false } = {}) {
       laws: filters.laws,
     },
     channels: channelStatus(),
-    recentAppend: (isFirstRun ? matched : fresh).slice(0, 20).map((p) => ({
+    recentReplace: matched.slice(0, 40).map((p) => ({
       id: p.id,
       law: p.law,
       purchaseNumber: p.purchaseNumber,
       objectInfo: p.objectInfo,
       maxPrice: p.maxPrice,
       publishedAt: p.publishedAt,
+      deadlineAt: p.deadlineAt,
       okpd2: p.okpd2,
       url: p.url,
       seeded: isFirstRun,
