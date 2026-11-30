@@ -89,7 +89,7 @@ export const PRESETS = {
   kna_stroi: {
     label: "КнА + районы · общестрой",
     regions: [27],
-    okpdPrefixes: ["41", "42", "43"],
+    okpdPrefixes: ["42", "43"],
     laws: ["44", "223"],
     geoKeywords: [
       "Комсомольск",
@@ -116,7 +116,7 @@ export const PRESETS = {
   krai_stroi: {
     label: "Весь Хабаровский край · стройка",
     regions: [27],
-    okpdPrefixes: ["41", "42", "43"],
+    okpdPrefixes: ["42", "43"],
     laws: ["44", "223"],
     geoKeywords: [],
     directionKeywords: ["ремонт", "строительств"],

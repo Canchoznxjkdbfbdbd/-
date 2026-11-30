@@ -26,7 +26,7 @@ export const config = {
   },
   filters: {
     regions: splitList(process.env.EIS_REGIONS, ["27"]).map(Number),
-    okpdPrefixes: splitList(process.env.EIS_OKPD_PREFIXES, ["41", "42", "43"]),
+    okpdPrefixes: splitList(process.env.EIS_OKPD_PREFIXES, ["42", "43"]),
     geoKeywords: splitList(
       process.env.EIS_GEO_KEYWORDS,
       [

@@ -145,17 +145,17 @@
       <label>Регионы (коды субъектов РФ через запятую). 27 = Хабаровский край</label>
       <input id="f-regions" placeholder="27" />
 
-      <label>ОКПД2 префиксы (направление работ). Пример: 41,42,43</label>
-      <input id="f-okpd" placeholder="41,42,43" />
+      <label>ОКПД2 префиксы (направление работ). По умолчанию 42,43 — без 41</label>
+      <input id="f-okpd" placeholder="42,43" />
 
       <label>Законы</label>
       <input id="f-laws" placeholder="44,223" />
 
-      <label>Гео-слова (город/районы). Пусто = весь выбранный регион</label>
-      <textarea id="f-geo" placeholder="Комсомольск, Амурск, Солнечный…"></textarea>
+      <label>Гео-слова (город/районы). Можно оставить пустым = весь выбранный регион. Серый текст в поле — только пример</label>
+      <textarea id="f-geo" placeholder="пример: Комсомольск, Амурск, Солнечный…"></textarea>
 
-      <label>Слова направления (ремонт, сантех, водоснаб…). Пусто = не фильтровать по словам</label>
-      <textarea id="f-dir" placeholder="ремонт, строительств, сантех, водоснаб"></textarea>
+      <label>Слова направления. Можно оставить пустым = не фильтровать. Серый текст — только пример</label>
+      <textarea id="f-dir" placeholder="пример: ремонт, строительств, сантех, водоснаб"></textarea>
 
       <label class="check">
         <input type="checkbox" id="f-active" checked />
@@ -249,8 +249,14 @@
       $("s-polls").textContent = s.polls ?? 0;
       $("s-new").textContent = s.lastNewCount ?? 0;
       $("s-matched").textContent = s.lastMatched ?? "—";
-      if (s.lastError) $("err").textContent = "Ошибки: " + JSON.stringify(s.lastError);
-      else $("err").textContent = s.lastPollAt ? "Последний опрос: " + s.lastPollAt : "";
+      if (s.lastError) {
+        const parts = (Array.isArray(s.lastError) ? s.lastError : [s.lastError]).map((e) => {
+          if (typeof e === "string") return e;
+          const who = e.classifier ? `ФЗ-${e.law}/${e.classifier}` : e.law ? `ФЗ-${e.law}` : "";
+          return `${who} ${e.message || JSON.stringify(e)}`.trim();
+        });
+        $("err").textContent = "Ошибки: " + parts.join(" · ");
+      } else $("err").textContent = s.lastPollAt ? "Последний опрос: " + s.lastPollAt : "";
       const recent = s.recent || [];
       if (!recent.length) {
         $("list").textContent =

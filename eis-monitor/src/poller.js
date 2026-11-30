@@ -23,30 +23,45 @@ export async function runPoll({ notify = true, seedOnly = false } = {}) {
     pollStatusText: "Спрашиваю ЕИС… смотри также чёрное окно",
   });
 
-  for (let i = 0; i < filters.laws.length; i++) {
-    const law = filters.laws[i];
+  // v2test: не больше 1 classifier на запрос → по одному ОКПД
+  const jobs = [];
+  for (const law of filters.laws) {
+    for (const classifier of classifiers) {
+      jobs.push({ law, classifier });
+    }
+  }
+
+  for (let i = 0; i < jobs.length; i++) {
+    const { law, classifier } = jobs[i];
     try {
-      console.log(`[poll] FZ-${law}: regions=${filters.regions.join(",")} okpd=${classifiers.join(",")}`);
+      console.log(
+        `[poll] FZ-${law}: regions=${filters.regions.join(",")} okpd=${classifier} (${i + 1}/${jobs.length})`
+      );
       saveState({
         pollStatus: "running",
-        pollStatusText: `Загружаю ФЗ-${law} (${i + 1}/${filters.laws.length})…`,
+        pollStatusText: `Загружаю ФЗ-${law} · ОКПД ${classifier} (${i + 1}/${jobs.length})…`,
       });
-      // All OKPD prefixes in one request (API allows several classifier=)
       const batch = await fetchPurchases({
         law,
         regions: filters.regions,
-        classifiers,
+        classifiers: [classifier],
         limit: config.fetchLimit,
         onlyActive: filters.onlyActive !== false,
       });
       collected.push(...batch);
-      console.log(`[poll] FZ-${law}: got ${batch.length} rows`);
-      if (i < filters.laws.length - 1) {
-        await sleep(config.gosplan.apiKey ? 400 : 3500);
+      console.log(`[poll] FZ-${law}/${classifier}: got ${batch.length} rows`);
+      if (i < jobs.length - 1) {
+        await sleep(config.gosplan.apiKey ? 400 : 6500);
       }
     } catch (e) {
-      console.error(`[poll] FZ-${law} error:`, e.message);
-      errors.push({ law, message: e.message, status: e.status });
+      console.error(`[poll] FZ-${law}/${classifier} error:`, e.message);
+      errors.push({
+        law,
+        classifier,
+        message: e.message,
+        status: e.status,
+        detail: e.body?.detail ?? e.body,
+      });
     }
   }
 

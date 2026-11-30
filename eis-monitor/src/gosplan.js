@@ -69,10 +69,16 @@ export async function fetchPurchases({
     }
 
     if (!res.ok) {
-      const msg =
-        typeof body === "object" && body?.message
-          ? body.message
-          : `HTTP ${res.status}`;
+      let msg = `HTTP ${res.status}`;
+      if (typeof body === "object" && body) {
+        if (body.message) msg = body.message;
+        else if (typeof body.detail === "string") msg = body.detail;
+        else if (Array.isArray(body.detail)) {
+          msg = body.detail
+            .map((d) => d?.msg || d?.message || JSON.stringify(d))
+            .join("; ");
+        }
+      }
       const err = new Error(`Gosplan ${law}: ${msg}`);
       err.status = res.status;
       err.body = body;
