@@ -110,7 +110,8 @@ export const PRESETS = {
       "Ягодный",
       "Бельго",
     ],
-    directionKeywords: ["ремонт", "строительств", "сантех", "водоснаб", "отоплен", "канализа"],
+    // направление пустое — иначе отсекаем нужные закупки; гео уже сужает до КнА
+    directionKeywords: [],
     onlyActive: true,
   },
   krai_stroi: {
@@ -119,7 +120,7 @@ export const PRESETS = {
     okpdPrefixes: ["42", "43"],
     laws: ["44", "223"],
     geoKeywords: [],
-    directionKeywords: ["ремонт", "строительств"],
+    directionKeywords: [],
     onlyActive: true,
   },
   kna_only43: {

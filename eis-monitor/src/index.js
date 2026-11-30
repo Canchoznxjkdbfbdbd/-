@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { config, channelStatus } from "./config.js";
 import { loadState } from "./store.js";
 import { loadFilters, saveFilters, PRESETS } from "./filters.js";
-import { runPoll, startPollBackground, isPollRunning, startScheduler } from "./poller.js";
+import { startPollBackground, isPollRunning, startScheduler } from "./poller.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "..", "public");
@@ -13,10 +13,15 @@ const INDEX_HTML = path.join(PUBLIC, "index.html");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true }));
 
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.setHeader("Pragma", "no-cache");
+  // Чтобы в чёрном окне было видно: кнопки дошли до сервера
+  if (req.path.startsWith("/api") || req.path === "/go/poll" || req.path === "/go/refresh") {
+    console.log(`[http] ${req.method} ${req.path}`);
+  }
   next();
 });
 
@@ -44,9 +49,9 @@ function formatMoney(v) {
 function renderListHtml(recent, status) {
   if (!recent?.length) {
     if (status === "running" || status === "waiting") {
-      return "Идёт загрузка… смотри статус и чёрное окно.";
+      return "<p>Идёт загрузка… смотри чёрное окно. Страница сама обновится.</p>";
     }
-    return "Пока пусто — нажми «Проверить сейчас» и подожди 1–2 минуты.";
+    return "<p>Пока пусто. Нажми зелёную кнопку «Проверить сейчас» ниже.</p>";
   }
   return recent
     .map((p) => {
@@ -63,16 +68,23 @@ function renderListHtml(recent, status) {
     .join("");
 }
 
-function sendPanel(res) {
+function sendPanel(res, flash = "") {
   const state = loadState();
   const filters = loadFilters();
   let html = fs.readFileSync(INDEX_HTML, "utf8");
   const listHtml = renderListHtml(state.recent || [], state.pollStatus);
+  const running = isPollRunning() || state.pollStatus === "running" || state.pollStatus === "waiting";
   const statusText =
     state.pollStatusText ||
     (state.lastPollAt ? `Последний опрос: ${state.lastPollAt}` : "Нажми «Проверить сейчас»");
 
+  // Автообновление страницы пока идёт опрос — без JS
+  const metaRefresh = running
+    ? '<meta http-equiv="refresh" content="3">'
+    : "";
+
   html = html
+    .replace("<!--EIS_META-->", metaRefresh)
     .replace(
       /<div class="v" id="s-polls">[^<]*<\/div>/,
       `<div class="v" id="s-polls">${state.polls ?? 0}</div>`
@@ -92,38 +104,51 @@ function sendPanel(res) {
     .replace(
       /<!--EIS_LIST-->[\s\S]*?<!--\/EIS_LIST-->/,
       `<!--EIS_LIST-->${listHtml}<!--/EIS_LIST-->`
+    )
+    .replace("<!--EIS_FLASH-->", flash ? `<div class="ok">${escapeHtml(flash)}</div>` : "")
+    .replace(
+      "<!--EIS_FILTER_VALUES-->",
+      `<script>
+window.__FILTERS__=${JSON.stringify(filters).replace(/</g, "\\u003c")};
+</script>`
     );
-
-  const boot = {
-    state,
-    filters,
-    channels: channelStatus(),
-    pollIntervalSec: config.pollIntervalSec,
-  };
-  html = html.replace(
-    "</head>",
-    `<script>window.__EIS_BOOT__=${JSON.stringify(boot).replace(/</g, "\\u003c")};</script>\n</head>`
-  );
 
   res.type("html").send(html);
 }
 
-app.get("/", (_req, res) => sendPanel(res));
-app.get("/index.html", (_req, res) => sendPanel(res));
+app.get("/", (req, res) => {
+  const flash = req.query.flash ? String(req.query.flash) : "";
+  sendPanel(res, flash);
+});
+app.get("/index.html", (req, res) => {
+  const flash = req.query.flash ? String(req.query.flash) : "";
+  sendPanel(res, flash);
+});
+
+/** Кнопка без JS: обычная форма */
+app.post("/go/poll", (_req, res) => {
+  console.log("[http] >>> кнопка Проверить сейчас");
+  const out = startPollBackground({ notify: true });
+  res.redirect(303, "/?flash=" + encodeURIComponent(out.message || "Опрос запущен"));
+});
+
+app.get("/go/refresh", (_req, res) => {
+  res.redirect(303, "/");
+});
+
+app.get("/go/flash", (req, res) => {
+  sendPanel(res, String(req.query.msg || ""));
+});
+
 app.use(express.static(PUBLIC, { index: false }));
 
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
-    service: "eis-monitor-kna",
     channels: channelStatus(),
     filters: loadFilters(),
-    presets: Object.fromEntries(
-      Object.entries(PRESETS).map(([id, p]) => [id, { label: p.label }])
-    ),
-    pollIntervalSec: config.pollIntervalSec,
     pollRunning: isPollRunning(),
-    gosplanBase: config.gosplan.baseUrl,
+    pollIntervalSec: config.pollIntervalSec,
   });
 });
 
@@ -144,46 +169,55 @@ app.put("/api/filters", (req, res) => {
   }
 });
 
+app.post("/api/filters", (req, res) => {
+  try {
+    const body = req.body || {};
+    // form fields come as strings
+    const saved = saveFilters({
+      label: body.label,
+      regions: body.regions,
+      okpdPrefixes: body.okpdPrefixes || body.okpd,
+      laws: body.laws,
+      geoKeywords: body.geoKeywords || body.geo,
+      directionKeywords: body.directionKeywords || body.dir,
+      onlyActive: body.onlyActive === "on" || body.onlyActive === true || body.onlyActive === "true",
+    });
+    if (body._form) {
+      return res.redirect(303, "/?flash=" + encodeURIComponent("Фильтры сохранены"));
+    }
+    res.json({ ok: true, filters: saved });
+  } catch (e) {
+    if (req.body?._form) {
+      return res.redirect(303, "/?flash=" + encodeURIComponent("Ошибка: " + e.message));
+    }
+    res.status(400).json({ error: e.message });
+  }
+});
+
 app.post("/api/filters/preset/:id", (req, res) => {
   const preset = PRESETS[req.params.id];
   if (!preset) return res.status(404).json({ error: "Нет такого пресета" });
   try {
     const saved = saveFilters(preset);
+    if (req.body?._form || req.query.form) {
+      return res.redirect(303, "/?flash=" + encodeURIComponent("Пресет: " + saved.label));
+    }
     res.json({ ok: true, filters: saved });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
 
-/** Мгновенный ответ — опрос в фоне. Ждать минуты в HTTP не нужно. */
-app.post("/api/poll", (req, res) => {
-  const notify = req.body?.notify !== false;
-  const seedOnly = Boolean(req.body?.seedOnly);
-  const out = startPollBackground({ notify, seedOnly });
-  res.json({
-    ok: true,
-    async: true,
-    ...out,
-    hint: "Смотри статус и список — они обновятся сами через несколько секунд.",
-  });
-});
-
-/** Синхронный опрос (для скриптов) */
-app.post("/api/poll/wait", async (req, res) => {
-  try {
-    const notify = req.body?.notify !== false;
-    const seedOnly = Boolean(req.body?.seedOnly);
-    const result = await runPoll({ notify, seedOnly });
-    res.json(result);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+app.post("/api/poll", (_req, res) => {
+  console.log("[http] >>> API poll");
+  const out = startPollBackground({ notify: true });
+  res.json({ ok: true, async: true, ...out });
 });
 
 app.listen(config.port, config.host, () => {
   console.log(`EIS monitor http://127.0.0.1:${config.port}`);
   console.log("channels:", channelStatus());
   console.log("filters:", loadFilters().label);
-  console.log("Нажми в браузере «Проверить сейчас» — сам при старте не долблю API.");
+  console.log("Кнопки работают через /go/poll (даже без JS). Жми «Проверить сейчас».");
   startScheduler();
 });

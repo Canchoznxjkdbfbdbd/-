@@ -3,22 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ЕИС монитор — панель для Ромы</title>
+  <!--EIS_META-->
+  <title>ЕИС монитор — КнА</title>
   <style>
     :root {
-      --bg: #f4f1ea;
+      --bg: #eef2f6;
       --card: #fff;
       --ink: #1c1917;
       --muted: #57534e;
       --accent: #0f766e;
-      --line: #e7e5e4;
+      --line: #d6d3d1;
       --warn: #9a3412;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: "Segoe UI", system-ui, sans-serif;
-      background: var(--bg);
+      background: linear-gradient(180deg, #dbeafe 0%, var(--bg) 40%);
       color: var(--ink);
       line-height: 1.45;
     }
@@ -45,7 +46,6 @@
       font-size: 0.8rem;
       margin: 0 6px 6px 0;
     }
-    .pill.on { background: #ccfbf1; border-color: #99f6e4; color: #115e59; }
     .pill.off { background: #f5f5f4; color: var(--muted); }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
     label.check {
@@ -66,25 +66,26 @@
       background: #fff;
     }
     textarea { min-height: 88px; resize: vertical; }
-    button {
+    button, .btn {
       background: var(--accent);
       color: #fff;
       border: 0;
       border-radius: 8px;
-      padding: 10px 14px;
+      padding: 12px 16px;
       cursor: pointer;
-      font-size: 0.95rem;
+      font-size: 1rem;
+      text-decoration: none;
+      display: inline-block;
     }
-    button.secondary { background: #44403c; }
+    button.secondary, .btn.secondary { background: #44403c; }
     button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
-    button:disabled { opacity: 0.6; cursor: wait; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
     .item { border-top: 1px solid var(--line); padding: 12px 0; }
     .item:first-child { border-top: 0; }
     .item a { color: var(--accent); word-break: break-all; }
     .meta { color: var(--muted); font-size: 0.85rem; }
-    .err { color: var(--warn); font-size: 0.9rem; white-space: pre-wrap; margin-top: 8px; }
-    .ok { color: #115e59; font-size: 0.9rem; margin-top: 8px; }
+    .err { color: var(--warn); font-size: 0.9rem; margin-top: 8px; }
+    .ok { color: #115e59; font-size: 0.95rem; margin: 8px 0; font-weight: 600; }
     .help {
       background: #ecfeff;
       border: 1px solid #a5f3fc;
@@ -93,316 +94,126 @@
       margin-bottom: 14px;
     }
     .help ol { margin: 8px 0 0; padding-left: 18px; }
-    code { background: #e7e5e4; padding: 1px 5px; border-radius: 4px; font-size: 0.85rem; }
+    .big-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 0; }
+    .big-actions button, .big-actions .btn { font-size: 1.05rem; padding: 14px 18px; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>ЕИС монитор</h1>
-    <p class="sub">Панель для Ромы: меняй гео и направление, смотри новые закупки, бот шлёт уведомления</p>
+    <h1>ЕИС монитор — Комсомольск и районы</h1>
+    <p class="sub">Только КнА и окрестности. Кнопки работают даже если скрипты браузера молчат.</p>
 
     <div class="help">
-      <strong>Как пользоваться (коротко)</strong>
+      <strong>Как пользоваться</strong>
       <ol>
-        <li>Выбери пресет или поправь поля ниже (гео / ОКПД / слова направления).</li>
-        <li>Нажми <em>Сохранить фильтры</em>.</li>
-        <li><em>Проверить сейчас</em> — запускает опрос. Через 1–2 мин список сверху заполнится.</li>
-        <li>Галочка «только подача заявок» отсекает завершённые (можно снять).</li>
-        <li>В чёрном окне <code>429</code> — не поломка, ждём лимит API.</li>
-        <li>Новые закупки сами уходят в Telegram / почту / WhatsApp (если ключи подключены).</li>
+        <li>Нажми <em>Проверить сейчас</em> — в чёрном окне должны появиться строки <code>[http]</code> и <code>[poll]</code>.</li>
+        <li>Подожди 10–40 сек. Страница сама обновится, список сверху заполнится.</li>
+        <li>Не жми кнопку каждые 2 секунды — будет лимит API (429).</li>
+        <li>Гео: Комсомольск и районы. Пустое гео = весь край (не надо).</li>
       </ol>
     </div>
 
+    <!--EIS_FLASH-->
+
     <div class="grid">
       <div class="stat"><div class="v" id="s-polls">—</div><div class="l">опросов</div></div>
-      <div class="stat"><div class="v" id="s-new">—</div><div class="l">новых в последнем</div></div>
-      <div class="stat"><div class="v" id="s-matched">—</div><div class="l">совпало с фильтром</div></div>
+      <div class="stat"><div class="v" id="s-new">—</div><div class="l">новых</div></div>
+      <div class="stat"><div class="v" id="s-matched">—</div><div class="l">совпало</div></div>
     </div>
 
     <div class="card">
-      <h2>Последние совпадения</h2>
+      <h2>Последние совпадения (КнА / районы)</h2>
       <div id="list" class="meta"><!--EIS_LIST-->Загрузка…<!--/EIS_LIST--></div>
     </div>
 
     <div class="card">
-      <h2>Статус опроса</h2>
-      <div id="poll-status" class="ok">Загрузка…</div>
-      <div class="meta" id="mode"></div>
-      <div id="channels"></div>
-      <div class="row">
-        <button id="btn-poll" type="button">Проверить сейчас</button>
-        <button id="btn-refresh" class="secondary" type="button">Обновить список</button>
+      <h2>Действия</h2>
+      <div id="poll-status" class="ok">—</div>
+      <div class="big-actions">
+        <form method="POST" action="/go/poll" style="display:inline">
+          <button type="submit">Проверить сейчас</button>
+        </form>
+        <a class="btn secondary" href="/go/refresh">Обновить список</a>
       </div>
-      <div class="err" id="err"></div>
+      <p class="meta">После «Проверить сейчас» смотри чёрное окно: должна быть строка <code>[http] >>> кнопка Проверить сейчас</code></p>
     </div>
 
     <div class="card">
       <h2>Направление и география</h2>
-      <label>Пресет</label>
-      <select id="preset">
-        <option value="">— выбрать готовый —</option>
-      </select>
-      <div class="row">
-        <button id="btn-preset" class="ghost" type="button">Применить пресет</button>
-      </div>
+      <form method="POST" action="/api/filters">
+        <input type="hidden" name="_form" value="1" />
 
-      <label>Название профиля</label>
-      <input id="f-label" placeholder="КнА · общестрой" />
+        <label>Пресет</label>
+        <div class="row">
+          <form method="POST" action="/api/filters/preset/kna_stroi">
+            <input type="hidden" name="_form" value="1" />
+            <button class="ghost" type="submit">КнА + районы</button>
+          </form>
+          <form method="POST" action="/api/filters/preset/kna_only43">
+            <input type="hidden" name="_form" value="1" />
+            <button class="ghost" type="submit">КнА · ОКПД 43</button>
+          </form>
+        </div>
 
-      <label>Регионы (коды субъектов РФ через запятую). 27 = Хабаровский край</label>
-      <input id="f-regions" placeholder="27" />
+        <label>Название профиля</label>
+        <input name="label" id="f-label" />
 
-      <label>ОКПД2 префиксы (направление работ). По умолчанию 42,43 — без 41</label>
-      <input id="f-okpd" placeholder="42,43" />
+        <label>Регионы (27 = Хабаровский край)</label>
+        <input name="regions" id="f-regions" />
 
-      <label>Законы</label>
-      <input id="f-laws" placeholder="44,223" />
+        <label>ОКПД2 (без 41)</label>
+        <input name="okpdPrefixes" id="f-okpd" />
 
-      <label>Гео-слова (город/районы). Можно оставить пустым = весь выбранный регион. Серый текст в поле — только пример</label>
-      <textarea id="f-geo" placeholder="пример: Комсомольск, Амурск, Солнечный…"></textarea>
+        <label>Законы</label>
+        <input name="laws" id="f-laws" />
 
-      <label>Слова направления. Можно оставить пустым = не фильтровать. Серый текст — только пример</label>
-      <textarea id="f-dir" placeholder="пример: ремонт, строительств, сантех, водоснаб"></textarea>
+        <label>Гео — Комсомольск и районы (обязательно для отсечения Амурской области и т.п.)</label>
+        <textarea name="geoKeywords" id="f-geo"></textarea>
 
-      <label class="check">
-        <input type="checkbox" id="f-active" checked />
-        Только тендеры, где ещё идёт подача заявок (не история)
-      </label>
+        <label>Слова направления (можно пусто)</label>
+        <textarea name="directionKeywords" id="f-dir"></textarea>
 
-      <div class="row">
-        <button id="btn-save" type="button">Сохранить фильтры</button>
-      </div>
-      <div id="save-msg" class="ok"></div>
+        <label class="check">
+          <input type="checkbox" name="onlyActive" id="f-active" value="true" checked />
+          Только тендеры с ещё открытой подачей / не завершённые
+        </label>
+
+        <div class="row">
+          <button type="submit">Сохранить фильтры</button>
+        </div>
+      </form>
     </div>
   </div>
 
+  <!--EIS_FILTER_VALUES-->
   <script>
-    const $ = (id) => document.getElementById(id);
-    const setText = (id, text) => {
-      const el = $(id);
-      if (el) el.textContent = text;
-    };
-    let presets = {};
-
-    function pill(name, on) {
-      return `<span class="pill ${on ? "on" : "off"}">${name}: ${on ? "вкл" : "нет ключей"}</span>`;
-    }
-    function money(v) {
-      if (v == null) return "—";
-      return new Intl.NumberFormat("ru-RU", {
-        style: "currency",
-        currency: "RUB",
-        maximumFractionDigits: 0,
-      }).format(v);
-    }
-    function escapeHtml(s) {
-      return String(s)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-    function joinList(arr) {
-      return (arr || []).join(", ");
-    }
-    function fillForm(f) {
-      if ($("f-label")) $("f-label").value = f.label || "";
-      if ($("f-regions")) $("f-regions").value = joinList(f.regions);
-      if ($("f-okpd")) $("f-okpd").value = joinList(f.okpdPrefixes);
-      if ($("f-laws")) $("f-laws").value = joinList(f.laws);
-      if ($("f-geo")) $("f-geo").value = joinList(f.geoKeywords);
-      if ($("f-dir")) $("f-dir").value = joinList(f.directionKeywords);
-      if ($("f-active")) $("f-active").checked = f.onlyActive !== false;
-    }
-    function readForm() {
-      return {
-        label: $("f-label")?.value || "",
-        regions: $("f-regions")?.value || "",
-        okpdPrefixes: $("f-okpd")?.value || "",
-        laws: $("f-laws")?.value || "",
-        geoKeywords: $("f-geo")?.value || "",
-        directionKeywords: $("f-dir")?.value || "",
-        onlyActive: $("f-active") ? $("f-active").checked : true,
-      };
-    }
-
-    function renderRecent(recent, status) {
-      const list = $("list");
-      if (!list) return;
-      if (!recent || !recent.length) {
-        list.textContent =
-          status === "running" || status === "waiting"
-            ? "Идёт загрузка… смотри статус сверху и чёрное окно (429 = просто ждём)."
-            : "Пока пусто — сохрани фильтры и нажми «Проверить сейчас». Подожди конец опроса (1–3 мин).";
-        return;
+    (function () {
+      var f = window.__FILTERS__;
+      if (!f) return;
+      function set(id, v) {
+        var el = document.getElementById(id);
+        if (el) el.value = v || "";
       }
-      list.innerHTML = recent
-        .map(
-          (p) => `<div class="item">
-            <div><strong>${escapeHtml(p.objectInfo || "Без названия")}</strong>
-              ${p.seeded ? '<span class="pill off">seed</span>' : ""}</div>
-            <div class="meta">ФЗ-${p.law} · ${money(p.maxPrice)} · ${(p.okpd2 || []).join(", ")} · опубл. ${p.publishedAt || "—}${p.deadlineAt ? " · подача до " + p.deadlineAt : ""}</div>
-            <div><a href="${escapeHtml(p.url || "#")}" target="_blank" rel="noopener">№ ${escapeHtml(p.purchaseNumber || "")}</a></div>
-          </div>`
-        )
-        .join("");
-    }
+      function join(a) { return (a || []).join(", "); }
+      set("f-label", f.label);
+      set("f-regions", join(f.regions));
+      set("f-okpd", join(f.okpdPrefixes));
+      set("f-laws", join(f.laws));
+      set("f-geo", join(f.geoKeywords));
+      set("f-dir", join(f.directionKeywords));
+      var a = document.getElementById("f-active");
+      if (a) a.checked = f.onlyActive !== false;
 
-    async function loadHealth() {
-      const h = await fetch("/api/health").then((r) => r.json());
-      const c = h.channels || {};
-      if ($("channels")) {
-        $("channels").innerHTML =
-          pill("Telegram", c.telegram) +
-          pill("Email", c.email) +
-          pill("WhatsApp", c.whatsapp) +
-          (c.dryRun ? `<span class="pill off">dry-run</span>` : "");
+      // flash из ?flash=
+      var m = /[?&]flash=([^&]+)/.exec(location.search);
+      if (m) {
+        var box = document.createElement("div");
+        box.className = "ok";
+        box.textContent = decodeURIComponent(m[1].replace(/\+/g, " "));
+        var help = document.querySelector(".help");
+        if (help) help.after(box);
       }
-      setText(
-        "mode",
-        `Источник данных ЕИС через Gosplan (${c.gosplanMode}) · автоопрос каждые ${h.pollIntervalSec} с`
-      );
-      fillForm(h.filters || {});
-      presets = {};
-      const sel = $("preset");
-      if (sel) {
-        sel.innerHTML = `<option value="">— выбрать готовый —</option>`;
-        const full = await fetch("/api/filters").then((r) => r.json());
-        presets = full.presets || {};
-        for (const [id, p] of Object.entries(presets)) {
-          const opt = document.createElement("option");
-          opt.value = id;
-          opt.textContent = p.label || id;
-          sel.appendChild(opt);
-        }
-      }
-    }
-
-    async function loadState() {
-      const s = await fetch("/api/state").then((r) => r.json());
-      setText("s-polls", String(s.polls ?? 0));
-      setText("s-new", String(s.lastNewCount ?? 0));
-      setText("s-matched", String(s.lastMatched ?? "—"));
-      const st = s.pollStatusText || (s.pollStatus === "running" ? "Идёт опрос…" : "");
-      if (st) setText("poll-status", st);
-      else if (s.lastPollAt) setText("poll-status", "Готово. Последний опрос: " + s.lastPollAt);
-      else setText("poll-status", "Ещё не опрашивали — нажми «Проверить сейчас».");
-      if (s.lastError) {
-        const parts = (Array.isArray(s.lastError) ? s.lastError : [s.lastError]).map((e) => {
-          if (typeof e === "string") return e;
-          const who = e.classifier ? `ФЗ-${e.law}/${e.classifier}` : e.law ? `ФЗ-${e.law}` : "";
-          const msg = String(e.message || JSON.stringify(e));
-          if (/429|rate limit/i.test(msg)) {
-            return `${who} лимит API — ждём и повторяем`.trim();
-          }
-          return `${who} ${msg}`.trim();
-        });
-        setText("err", "Заметки: " + parts.join(" · "));
-      }
-      renderRecent(s.recent || [], s.pollStatus);
-      return s;
-    }
-
-    $("btn-refresh").onclick = async () => {
-      setText("err", "Обновляю…");
-      try {
-        await loadState();
-        loadHealth().catch(() => {});
-        setText("err", "");
-      } catch (e) {
-        setText("err", "Не смог обновить: " + e.message);
-      }
-    };
-
-    $("btn-preset").onclick = async () => {
-      const id = $("preset").value;
-      if (!id) return;
-      setText("save-msg", "Применяю пресет…");
-      const r = await fetch("/api/filters/preset/" + id, { method: "POST" }).then((x) => x.json());
-      if (r.error) {
-        setText("save-msg", "");
-        setText("err", r.error);
-        return;
-      }
-      fillForm(r.filters);
-      setText("save-msg", "Пресет применён и сохранён: " + r.filters.label);
-    };
-
-    $("btn-save").onclick = async () => {
-      setText("save-msg", "Сохраняю…");
-      const r = await fetch("/api/filters", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(readForm()),
-      }).then((x) => x.json());
-      if (r.error) {
-        setText("save-msg", "");
-        setText("err", r.error);
-        return;
-      }
-      fillForm(r.filters);
-      setText("save-msg", "Сохранено. Следующий опрос уже с новыми фильтрами.");
-    };
-
-    $("btn-poll").onclick = async () => {
-      $("btn-poll").disabled = true;
-      setText("poll-status", "Запускаю опрос…");
-      setText(
-        "err",
-        "Опрос пошёл. Жди 1–2 мин. Список сверху обновится сам. Чёрное окно не закрывай."
-      );
-      try {
-        const r = await fetch("/api/poll", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ notify: true }),
-        }).then((x) => x.json());
-        if (r.error) throw new Error(r.error);
-        setText("poll-status", r.message || "Опрос идёт…");
-        // Ждём завершения через state, не держим HTTP минутами
-        const started = Date.now();
-        const tick = setInterval(async () => {
-          try {
-            const s = await loadState();
-            if (s.pollStatus === "idle" && Date.now() - started > 1500) {
-              clearInterval(tick);
-              $("btn-poll").disabled = false;
-              setText(
-                "err",
-                `Готово. Совпало: ${s.lastMatched ?? 0}. Смотри список сверху.`
-              );
-            }
-          } catch {
-            /* ignore */
-          }
-        }, 1500);
-        setTimeout(() => {
-          clearInterval(tick);
-          $("btn-poll").disabled = false;
-        }, 10 * 60 * 1000);
-      } catch (e) {
-        setText("err", e.message);
-        $("btn-poll").disabled = false;
-      }
-    };
-
-    // Данные уже могут быть вшиты сервером — показываем сразу
-    if (window.__EIS_BOOT__?.state) {
-      const boot = window.__EIS_BOOT__.state;
-      setText("s-polls", String(boot.polls ?? 0));
-      setText("s-new", String(boot.lastNewCount ?? 0));
-      setText("s-matched", String(boot.lastMatched ?? "—"));
-      if (boot.pollStatusText) setText("poll-status", boot.pollStatusText);
-      renderRecent(boot.recent || [], boot.pollStatus);
-      if (window.__EIS_BOOT__.filters) fillForm(window.__EIS_BOOT__.filters);
-    }
-
-    loadState()
-      .then(() => loadHealth().catch(() => {}))
-      .catch((e) => setText("err", e.message));
-    setInterval(() => {
-      loadState().catch(() => {});
-    }, 3000);
+    })();
   </script>
 </body>
 </html>
