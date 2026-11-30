@@ -1,39 +1,39 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-
-echo === EIS monitor (Комсомольск) ===
+echo === EIS monitor ===
 echo.
 
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [!] Node.js не найден.
-  echo     Скачай LTS с https://nodejs.org и установи, потом снова запусти start.bat
+  echo ERROR: Node.js not found. Install from https://nodejs.org
   pause
   exit /b 1
 )
 
-if not exist "node_modules\" (
-  echo Устанавливаю зависимости...
-  call npm install
-  if errorlevel 1 (
-    echo Ошибка npm install
-    pause
-    exit /b 1
-  )
+echo Node OK
+node -v
+echo.
+
+echo Installing dependencies (npm install)...
+call npm install
+if errorlevel 1 (
+  echo ERROR: npm install failed
+  pause
+  exit /b 1
 )
 
 if not exist ".env" (
-  copy ".env.example" ".env" >nul
-  echo Создан файл .env — ключи Telegram/почты можно дописать позже.
+  copy /Y ".env.example" ".env" >nul
 )
 
 echo.
-echo Запуск... Откроется браузер: http://127.0.0.1:8787
-echo Окно не закрывай — пока оно открыто, монитор работает.
+echo Starting server...
+echo Open browser: http://127.0.0.1:8787
+echo Keep this window OPEN.
 echo.
 
 start "" "http://127.0.0.1:8787"
 node src\index.js
-
+echo.
+echo Server stopped.
 pause
