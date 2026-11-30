@@ -126,7 +126,7 @@
       <div id="channels"></div>
       <div class="row">
         <button id="btn-poll" type="button">Проверить сейчас</button>
-        <button id="btn-refresh" class="secondary" type="button">Обновить статус</button>
+        <button id="btn-refresh" class="secondary" type="button">Обновить список</button>
       </div>
       <div class="err" id="err"></div>
     </div>
@@ -178,6 +178,10 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
+    const setText = (id, text) => {
+      const el = $(id);
+      if (el) el.textContent = text;
+    };
     let presets = {};
 
     function pill(name, on) {
@@ -202,59 +206,87 @@
       return (arr || []).join(", ");
     }
     function fillForm(f) {
-      $("f-label").value = f.label || "";
-      $("f-regions").value = joinList(f.regions);
-      $("f-okpd").value = joinList(f.okpdPrefixes);
-      $("f-laws").value = joinList(f.laws);
-      $("f-geo").value = joinList(f.geoKeywords);
-      $("f-dir").value = joinList(f.directionKeywords);
-      $("f-active").checked = f.onlyActive !== false;
+      if ($("f-label")) $("f-label").value = f.label || "";
+      if ($("f-regions")) $("f-regions").value = joinList(f.regions);
+      if ($("f-okpd")) $("f-okpd").value = joinList(f.okpdPrefixes);
+      if ($("f-laws")) $("f-laws").value = joinList(f.laws);
+      if ($("f-geo")) $("f-geo").value = joinList(f.geoKeywords);
+      if ($("f-dir")) $("f-dir").value = joinList(f.directionKeywords);
+      if ($("f-active")) $("f-active").checked = f.onlyActive !== false;
     }
     function readForm() {
       return {
-        label: $("f-label").value,
-        regions: $("f-regions").value,
-        okpdPrefixes: $("f-okpd").value,
-        laws: $("f-laws").value,
-        geoKeywords: $("f-geo").value,
-        directionKeywords: $("f-dir").value,
-        onlyActive: $("f-active").checked,
+        label: $("f-label")?.value || "",
+        regions: $("f-regions")?.value || "",
+        okpdPrefixes: $("f-okpd")?.value || "",
+        laws: $("f-laws")?.value || "",
+        geoKeywords: $("f-geo")?.value || "",
+        directionKeywords: $("f-dir")?.value || "",
+        onlyActive: $("f-active") ? $("f-active").checked : true,
       };
+    }
+
+    function renderRecent(recent, status) {
+      const list = $("list");
+      if (!list) return;
+      if (!recent || !recent.length) {
+        list.textContent =
+          status === "running" || status === "waiting"
+            ? "Идёт загрузка… смотри статус сверху и чёрное окно (429 = просто ждём)."
+            : "Пока пусто — сохрани фильтры и нажми «Проверить сейчас». Подожди конец опроса (1–3 мин).";
+        return;
+      }
+      list.innerHTML = recent
+        .map(
+          (p) => `<div class="item">
+            <div><strong>${escapeHtml(p.objectInfo || "Без названия")}</strong>
+              ${p.seeded ? '<span class="pill off">seed</span>' : ""}</div>
+            <div class="meta">ФЗ-${p.law} · ${money(p.maxPrice)} · ${(p.okpd2 || []).join(", ")} · опубл. ${p.publishedAt || "—}${p.deadlineAt ? " · подача до " + p.deadlineAt : ""}</div>
+            <div><a href="${escapeHtml(p.url || "#")}" target="_blank" rel="noopener">№ ${escapeHtml(p.purchaseNumber || "")}</a></div>
+          </div>`
+        )
+        .join("");
     }
 
     async function loadHealth() {
       const h = await fetch("/api/health").then((r) => r.json());
       const c = h.channels || {};
-      $("channels").innerHTML =
-        pill("Telegram", c.telegram) +
-        pill("Email", c.email) +
-        pill("WhatsApp", c.whatsapp) +
-        (c.dryRun ? `<span class="pill off">dry-run</span>` : "");
-      $("mode").textContent =
-        `Источник данных ЕИС через Gosplan (${c.gosplanMode}) · автоопрос каждые ${h.pollIntervalSec} с`;
+      if ($("channels")) {
+        $("channels").innerHTML =
+          pill("Telegram", c.telegram) +
+          pill("Email", c.email) +
+          pill("WhatsApp", c.whatsapp) +
+          (c.dryRun ? `<span class="pill off">dry-run</span>` : "");
+      }
+      setText(
+        "mode",
+        `Источник данных ЕИС через Gosplan (${c.gosplanMode}) · автоопрос каждые ${h.pollIntervalSec} с`
+      );
       fillForm(h.filters || {});
       presets = {};
       const sel = $("preset");
-      sel.innerHTML = `<option value="">— выбрать готовый —</option>`;
-      const full = await fetch("/api/filters").then((r) => r.json());
-      presets = full.presets || {};
-      for (const [id, p] of Object.entries(presets)) {
-        const opt = document.createElement("option");
-        opt.value = id;
-        opt.textContent = p.label || id;
-        sel.appendChild(opt);
+      if (sel) {
+        sel.innerHTML = `<option value="">— выбрать готовый —</option>`;
+        const full = await fetch("/api/filters").then((r) => r.json());
+        presets = full.presets || {};
+        for (const [id, p] of Object.entries(presets)) {
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = p.label || id;
+          sel.appendChild(opt);
+        }
       }
     }
 
     async function loadState() {
       const s = await fetch("/api/state").then((r) => r.json());
-      $("s-polls").textContent = s.polls ?? 0;
-      $("s-new").textContent = s.lastNewCount ?? 0;
-      $("s-matched").textContent = s.lastMatched ?? "—";
+      setText("s-polls", String(s.polls ?? 0));
+      setText("s-new", String(s.lastNewCount ?? 0));
+      setText("s-matched", String(s.lastMatched ?? "—"));
       const st = s.pollStatusText || (s.pollStatus === "running" ? "Идёт опрос…" : "");
-      if (st) $("poll-status").textContent = st;
-      else if (s.lastPollAt) $("poll-status").textContent = "Готово. Последний опрос: " + s.lastPollAt;
-      else $("poll-status").textContent = "Ещё не опрашивали — нажми «Проверить сейчас».";
+      if (st) setText("poll-status", st);
+      else if (s.lastPollAt) setText("poll-status", "Готово. Последний опрос: " + s.lastPollAt);
+      else setText("poll-status", "Ещё не опрашивали — нажми «Проверить сейчас».");
       if (s.lastError) {
         const parts = (Array.isArray(s.lastError) ? s.lastError : [s.lastError]).map((e) => {
           if (typeof e === "string") return e;
@@ -265,67 +297,59 @@
           }
           return `${who} ${msg}`.trim();
         });
-        $("err").textContent = "Заметки: " + parts.join(" · ");
-      } else $("err").textContent = "";
-      const recent = s.recent || [];
-      if (!recent.length) {
-        $("list").textContent =
-          s.pollStatus === "running" || s.pollStatus === "waiting"
-            ? "Идёт загрузка… смотри статус сверху и чёрное окно."
-            : "Пока пусто — сохрани фильтры и нажми «Проверить сейчас».";
-        return;
+        setText("err", "Заметки: " + parts.join(" · "));
       }
-      $("list").innerHTML = recent
-        .map(
-          (p) => `<div class="item">
-            <div><strong>${escapeHtml(p.objectInfo || "Без названия")}</strong>
-              ${p.seeded ? '<span class="pill off">seed</span>' : ""}</div>
-            <div class="meta">ФЗ-${p.law} · ${money(p.maxPrice)} · ${(p.okpd2 || []).join(", ")} · опубл. ${p.publishedAt || "—}${p.deadlineAt ? " · подача до " + p.deadlineAt : ""}</div>
-            <div><a href="${p.url}" target="_blank" rel="noopener">№ ${p.purchaseNumber}</a></div>
-          </div>`
-        )
-        .join("");
+      renderRecent(s.recent || [], s.pollStatus);
+      return s;
     }
 
     $("btn-refresh").onclick = async () => {
-      await loadHealth();
-      await loadState();
+      setText("err", "Обновляю…");
+      try {
+        await loadState();
+        loadHealth().catch(() => {});
+        setText("err", "");
+      } catch (e) {
+        setText("err", "Не смог обновить: " + e.message);
+      }
     };
 
     $("btn-preset").onclick = async () => {
       const id = $("preset").value;
       if (!id) return;
-      $("save-msg").textContent = "Применяю пресет…";
+      setText("save-msg", "Применяю пресет…");
       const r = await fetch("/api/filters/preset/" + id, { method: "POST" }).then((x) => x.json());
       if (r.error) {
-        $("save-msg").textContent = "";
-        $("err").textContent = r.error;
+        setText("save-msg", "");
+        setText("err", r.error);
         return;
       }
       fillForm(r.filters);
-      $("save-msg").textContent = "Пресет применён и сохранён: " + r.filters.label;
+      setText("save-msg", "Пресет применён и сохранён: " + r.filters.label);
     };
 
     $("btn-save").onclick = async () => {
-      $("save-msg").textContent = "Сохраняю…";
+      setText("save-msg", "Сохраняю…");
       const r = await fetch("/api/filters", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(readForm()),
       }).then((x) => x.json());
       if (r.error) {
-        $("save-msg").textContent = "";
-        $("err").textContent = r.error;
+        setText("save-msg", "");
+        setText("err", r.error);
         return;
       }
       fillForm(r.filters);
-      $("save-msg").textContent = "Сохранено. Следующий опрос уже с новыми фильтрами.";
+      setText("save-msg", "Сохранено. Следующий опрос уже с новыми фильтрами.");
     };
 
     $("btn-poll").onclick = async () => {
       $("btn-poll").disabled = true;
-      $("err").textContent =
-        "Спрашиваю ЕИС… 30–90 сек. Результат появится ЗДЕСЬ внизу («Последние совпадения») и цифры сверху. Чёрное окно не закрывай.";
+      setText(
+        "err",
+        "Спрашиваю ЕИС… 1–3 мин при лимите API. Список внизу обновится сам. Чёрное окно не закрывай."
+      );
       const tick = setInterval(() => {
         loadState().catch(() => {});
       }, 2000);
@@ -336,21 +360,25 @@
           body: JSON.stringify({ notify: true }),
         }).then((x) => x.json());
         if (r.error) throw new Error(r.error);
-        $("err").textContent = r.seeded
-          ? `Готово. База: ${r.matched} шт. вниз в списке. Уведомлений нет — это первый запуск.`
-          : `Готово. Новых: ${r.newCount}. Смотри список внизу.`;
+        if (r.recent) renderRecent(r.recent, "idle");
+        setText(
+          "err",
+          r.seeded
+            ? `Готово. База: ${r.matched} шт. вниз в списке. Уведомлений нет — это первый запуск.`
+            : `Готово. Новых: ${r.newCount}, совпало: ${r.matched}. Смотри список внизу.`
+        );
         await loadState();
       } catch (e) {
-        $("err").textContent = e.message;
+        setText("err", e.message);
       } finally {
         clearInterval(tick);
         $("btn-poll").disabled = false;
       }
     };
 
-    loadHealth().then(loadState).catch((e) => {
-      $("err").textContent = e.message;
-    });
+    loadState()
+      .then(() => loadHealth().catch(() => {}))
+      .catch((e) => setText("err", e.message));
     setInterval(() => {
       loadState().catch(() => {});
     }, 3000);
