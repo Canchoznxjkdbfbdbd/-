@@ -1,0 +1,20 @@
+{
+  "name": "eis-monitor-kna",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Мониторинг ЕИС (zakupki.gov.ru) для Комсомольска-на-Амуре и районов: ОКПД 43, уведомления Telegram/Email/WhatsApp",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "poll": "node scripts/poll-once.js",
+    "demo": "node scripts/demo-notify.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "nodemailer": "^6.9.16"
+  }
+}

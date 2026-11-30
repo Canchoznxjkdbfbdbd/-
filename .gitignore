@@ -9,3 +9,7 @@ service.json
 __pycache__/
 *.pyc
 bot/.env
+
+# EIS monitor local state
+eis-monitor/data/
+eis-monitor/.env

@@ -1,0 +1,107 @@
+import { config } from "./config.js";
+
+function buildUrl(law, params) {
+  const prefix = law === "223" ? "/fz223/purchases" : "/fz44/purchases";
+  const url = new URL(prefix, config.gosplan.baseUrl + "/");
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const v of value) url.searchParams.append(key, String(v));
+    } else {
+      url.searchParams.set(key, String(value));
+    }
+  }
+  return url;
+}
+
+async function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+export async function fetchPurchases({
+  law,
+  regions,
+  classifiers,
+  limit,
+  publishedAfter,
+  retries = 4,
+}) {
+  const params = {
+    limit,
+    sort: "published_at_desc",
+    region: regions,
+    classifier: classifiers,
+  };
+  if (publishedAfter) params.published_after = publishedAfter;
+
+  const url = buildUrl(law, params);
+  const headers = { Accept: "application/json" };
+  if (config.gosplan.apiKey) headers.apikey = config.gosplan.apiKey;
+
+  let attempt = 0;
+  while (true) {
+    attempt += 1;
+    const res = await fetch(url, { headers });
+    const text = await res.text();
+    let body;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text;
+    }
+
+    if (res.status === 429 && attempt <= retries) {
+      const waitMs = 15_000 * attempt;
+      console.warn(`[gosplan] 429 on ${law}, wait ${waitMs}ms (try ${attempt}/${retries})`);
+      await sleep(waitMs);
+      continue;
+    }
+
+    if (!res.ok) {
+      const msg =
+        typeof body === "object" && body?.message
+          ? body.message
+          : `HTTP ${res.status}`;
+      const err = new Error(`Gosplan ${law}: ${msg}`);
+      err.status = res.status;
+      err.body = body;
+      throw err;
+    }
+
+    if (!Array.isArray(body)) {
+      throw new Error(`Gosplan ${law}: unexpected response`);
+    }
+
+    return body.map((item) => normalizePurchase(item, law));
+  }
+}
+
+function normalizePurchase(item, law) {
+  const number = item.purchase_number || item.regNumber || item.reg_number;
+  const okpd = item.okpd2 || item.okpd || [];
+  return {
+    id: `${law}:${number}`,
+    law,
+    purchaseNumber: String(number),
+    objectInfo: item.object_info || item.subject || "",
+    maxPrice: item.max_price ?? item.maxPrice ?? null,
+    currency: item.currency_code || "RUB",
+    region: item.region ?? null,
+    okpd2: Array.isArray(okpd) ? okpd : [okpd].filter(Boolean),
+    publishedAt: item.published_at || item.publishedAt || null,
+    stage: item.stage ?? null,
+    customers: item.customers || (item.customer ? [item.customer] : []),
+    deliveryPlaces: item.delivery_places || [],
+    purchaseType: item.purchase_type || "",
+    url: purchaseUrl(law, number),
+    raw: item,
+  };
+}
+
+export function purchaseUrl(law, purchaseNumber) {
+  const n = encodeURIComponent(String(purchaseNumber));
+  if (String(law) === "223") {
+    return `https://zakupki.gov.ru/epz/order/notice/notice223/display_common_info.html?noticeInfoId=${n}`;
+  }
+  return `https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber=${n}`;
+}

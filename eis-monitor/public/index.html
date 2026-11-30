@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ЕИС монитор — панель для Ромы</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --card: #fff;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --accent: #0f766e;
+      --line: #e7e5e4;
+      --warn: #9a3412;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 56px; }
+    h1 { margin: 0 0 6px; font-size: 1.55rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; }
+    .sub { color: var(--muted); margin: 0 0 18px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+    .stat, .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .stat .v { font-size: 1.35rem; font-weight: 700; }
+    .stat .l { color: var(--muted); font-size: 0.85rem; }
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      font-size: 0.8rem;
+      margin: 0 6px 6px 0;
+    }
+    .pill.on { background: #ccfbf1; border-color: #99f6e4; color: #115e59; }
+    .pill.off { background: #f5f5f4; color: var(--muted); }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    input, textarea, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      font: inherit;
+      background: #fff;
+    }
+    textarea { min-height: 88px; resize: vertical; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    button.secondary { background: #44403c; }
+    button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .item { border-top: 1px solid var(--line); padding: 12px 0; }
+    .item:first-child { border-top: 0; }
+    .item a { color: var(--accent); word-break: break-all; }
+    .meta { color: var(--muted); font-size: 0.85rem; }
+    .err { color: var(--warn); font-size: 0.9rem; white-space: pre-wrap; margin-top: 8px; }
+    .ok { color: #115e59; font-size: 0.9rem; margin-top: 8px; }
+    .help {
+      background: #ecfeff;
+      border: 1px solid #a5f3fc;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .help ol { margin: 8px 0 0; padding-left: 18px; }
+    code { background: #e7e5e4; padding: 1px 5px; border-radius: 4px; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ЕИС монитор</h1>
+    <p class="sub">Панель для Ромы: меняй гео и направление, смотри новые закупки, бот шлёт уведомления</p>
+
+    <div class="help">
+      <strong>Как пользоваться (коротко)</strong>
+      <ol>
+        <li>Выбери пресет или поправь поля ниже (гео / ОКПД / слова направления).</li>
+        <li>Нажми <em>Сохранить фильтры</em>.</li>
+        <li><em>Проверить сейчас</em> — первый раз только запомнит базу; дальше придут только новые.</li>
+        <li>Новые закупки сами уходят в Telegram / почту / WhatsApp (если ключи подключены).</li>
+      </ol>
+    </div>
+
+    <div class="grid">
+      <div class="stat"><div class="v" id="s-polls">—</div><div class="l">опросов</div></div>
+      <div class="stat"><div class="v" id="s-new">—</div><div class="l">новых в последнем</div></div>
+      <div class="stat"><div class="v" id="s-matched">—</div><div class="l">совпало с фильтром</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Каналы уведомлений</h2>
+      <div id="channels"></div>
+      <div class="meta" id="mode"></div>
+      <div class="row">
+        <button id="btn-poll" type="button">Проверить сейчас</button>
+        <button id="btn-refresh" class="secondary" type="button">Обновить статус</button>
+      </div>
+      <div class="err" id="err"></div>
+    </div>
+
+    <div class="card">
+      <h2>Направление и география</h2>
+      <label>Пресет</label>
+      <select id="preset">
+        <option value="">— выбрать готовый —</option>
+      </select>
+      <div class="row">
+        <button id="btn-preset" class="ghost" type="button">Применить пресет</button>
+      </div>
+
+      <label>Название профиля</label>
+      <input id="f-label" placeholder="КнА · общестрой" />
+
+      <label>Регионы (коды субъектов РФ через запятую). 27 = Хабаровский край</label>
+      <input id="f-regions" placeholder="27" />
+
+      <label>ОКПД2 префиксы (направление работ). Пример: 41,42,43</label>
+      <input id="f-okpd" placeholder="41,42,43" />
+
+      <label>Законы</label>
+      <input id="f-laws" placeholder="44,223" />
+
+      <label>Гео-слова (город/районы). Пусто = весь выбранный регион</label>
+      <textarea id="f-geo" placeholder="Комсомольск, Амурск, Солнечный…"></textarea>
+
+      <label>Слова направления (ремонт, сантех, водоснаб…). Пусто = не фильтровать по словам</label>
+      <textarea id="f-dir" placeholder="ремонт, строительств, сантех, водоснаб"></textarea>
+
+      <div class="row">
+        <button id="btn-save" type="button">Сохранить фильтры</button>
+      </div>
+      <div id="save-msg" class="ok"></div>
+    </div>
+
+    <div class="card">
+      <h2>Последние совпадения</h2>
+      <div id="list" class="meta">Загрузка…</div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let presets = {};
+
+    function pill(name, on) {
+      return `<span class="pill ${on ? "on" : "off"}">${name}: ${on ? "вкл" : "нет ключей"}</span>`;
+    }
+    function money(v) {
+      if (v == null) return "—";
+      return new Intl.NumberFormat("ru-RU", {
+        style: "currency",
+        currency: "RUB",
+        maximumFractionDigits: 0,
+      }).format(v);
+    }
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+    function joinList(arr) {
+      return (arr || []).join(", ");
+    }
+    function fillForm(f) {
+      $("f-label").value = f.label || "";
+      $("f-regions").value = joinList(f.regions);
+      $("f-okpd").value = joinList(f.okpdPrefixes);
+      $("f-laws").value = joinList(f.laws);
+      $("f-geo").value = joinList(f.geoKeywords);
+      $("f-dir").value = joinList(f.directionKeywords);
+    }
+    function readForm() {
+      return {
+        label: $("f-label").value,
+        regions: $("f-regions").value,
+        okpdPrefixes: $("f-okpd").value,
+        laws: $("f-laws").value,
+        geoKeywords: $("f-geo").value,
+        directionKeywords: $("f-dir").value,
+      };
+    }
+
+    async function loadHealth() {
+      const h = await fetch("/api/health").then((r) => r.json());
+      const c = h.channels || {};
+      $("channels").innerHTML =
+        pill("Telegram", c.telegram) +
+        pill("Email", c.email) +
+        pill("WhatsApp", c.whatsapp) +
+        (c.dryRun ? `<span class="pill off">dry-run</span>` : "");
+      $("mode").textContent =
+        `Источник данных ЕИС через Gosplan (${c.gosplanMode}) · автоопрос каждые ${h.pollIntervalSec} с`;
+      fillForm(h.filters || {});
+      presets = {};
+      const sel = $("preset");
+      sel.innerHTML = `<option value="">— выбрать готовый —</option>`;
+      const full = await fetch("/api/filters").then((r) => r.json());
+      presets = full.presets || {};
+      for (const [id, p] of Object.entries(presets)) {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = p.label || id;
+        sel.appendChild(opt);
+      }
+    }
+
+    async function loadState() {
+      const s = await fetch("/api/state").then((r) => r.json());
+      $("s-polls").textContent = s.polls ?? 0;
+      $("s-new").textContent = s.lastNewCount ?? 0;
+      $("s-matched").textContent = s.lastMatched ?? "—";
+      if (s.lastError) $("err").textContent = "Ошибки: " + JSON.stringify(s.lastError);
+      else $("err").textContent = s.lastPollAt ? "Последний опрос: " + s.lastPollAt : "";
+      const recent = s.recent || [];
+      if (!recent.length) {
+        $("list").textContent =
+          "Пока пусто — сохрани фильтры и нажми «Проверить сейчас».";
+        return;
+      }
+      $("list").innerHTML = recent
+        .map(
+          (p) => `<div class="item">
+            <div><strong>${escapeHtml(p.objectInfo || "Без названия")}</strong>
+              ${p.seeded ? '<span class="pill off">seed</span>' : ""}</div>
+            <div class="meta">ФЗ-${p.law} · ${money(p.maxPrice)} · ${(p.okpd2 || []).join(", ")} · ${p.publishedAt || ""}</div>
+            <div><a href="${p.url}" target="_blank" rel="noopener">№ ${p.purchaseNumber}</a></div>
+          </div>`
+        )
+        .join("");
+    }
+
+    $("btn-refresh").onclick = async () => {
+      await loadHealth();
+      await loadState();
+    };
+
+    $("btn-preset").onclick = async () => {
+      const id = $("preset").value;
+      if (!id) return;
+      $("save-msg").textContent = "Применяю пресет…";
+      const r = await fetch("/api/filters/preset/" + id, { method: "POST" }).then((x) => x.json());
+      if (r.error) {
+        $("save-msg").textContent = "";
+        $("err").textContent = r.error;
+        return;
+      }
+      fillForm(r.filters);
+      $("save-msg").textContent = "Пресет применён и сохранён: " + r.filters.label;
+    };
+
+    $("btn-save").onclick = async () => {
+      $("save-msg").textContent = "Сохраняю…";
+      const r = await fetch("/api/filters", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readForm()),
+      }).then((x) => x.json());
+      if (r.error) {
+        $("save-msg").textContent = "";
+        $("err").textContent = r.error;
+        return;
+      }
+      fillForm(r.filters);
+      $("save-msg").textContent = "Сохранено. Следующий опрос уже с новыми фильтрами.";
+    };
+
+    $("btn-poll").onclick = async () => {
+      $("btn-poll").disabled = true;
+      $("err").textContent = "Опрашиваю ЕИС… это может занять минуту";
+      try {
+        const r = await fetch("/api/poll", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notify: true }),
+        }).then((x) => x.json());
+        if (r.error) throw new Error(r.error);
+        $("err").textContent = r.seeded
+          ? `База заложена: ${r.matched} совпадений, уведомлений нет (первый запуск).`
+          : `Готово: новых ${r.newCount}, совпало ${r.matched}.`;
+        await loadState();
+      } catch (e) {
+        $("err").textContent = e.message;
+      } finally {
+        $("btn-poll").disabled = false;
+      }
+    };
+
+    loadHealth().then(loadState).catch((e) => {
+      $("err").textContent = e.message;
+    });
+  </script>
+</body>
+</html>
