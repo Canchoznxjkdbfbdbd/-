@@ -18,14 +18,17 @@ async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/**
+ * Как в первой рабочей версии: без stage/collecting в API.
+ * «Только играемые» отсекаем локально в filter.js.
+ */
 export async function fetchPurchases({
   law,
   regions,
   classifiers,
   limit,
   publishedAfter,
-  onlyActive = true,
-  retries = 5,
+  retries = 4,
   onWait,
 }) {
   const params = {
@@ -35,16 +38,6 @@ export async function fetchPurchases({
     classifier: classifiers,
   };
   if (publishedAfter) params.published_after = publishedAfter;
-
-  // 1 = идёт подача заявок (то, что ещё можно «играть»)
-  if (onlyActive) {
-    params.stage = 1;
-    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-    // 44-ФЗ: дедлайн подачи ещё в будущем
-    if (String(law) !== "223") {
-      params.collecting_finished_after = nowIso;
-    }
-  }
 
   const url = buildUrl(law, params);
   const headers = { Accept: "application/json" };
@@ -63,13 +56,12 @@ export async function fetchPurchases({
     }
 
     if (res.status === 429 && attempt <= retries) {
-      // Тестовый API: ~10 запросов/мин — это не поломка, просто ждём
-      const waitMs = Math.min(60_000, 12_000 * attempt);
-      const text = `Лимит API (не ошибка). Жду ${Math.round(waitMs / 1000)} с… попытка ${attempt}/${retries}`;
+      const waitMs = Math.min(45_000, 10_000 * attempt);
+      const msg = `Лимит API. Жду ${Math.round(waitMs / 1000)} с… (${attempt}/${retries})`;
       console.warn(`[gosplan] 429 on ${law}, wait ${waitMs}ms (try ${attempt}/${retries})`);
       if (typeof onWait === "function") {
         try {
-          onWait(text);
+          onWait(msg);
         } catch {
           /* ignore */
         }
@@ -126,7 +118,6 @@ function normalizePurchase(item, law) {
     deliveryPlaces: item.delivery_places || [],
     purchaseType: item.purchase_type || "",
     url: purchaseUrl(law, number),
-    raw: item,
   };
 }
 

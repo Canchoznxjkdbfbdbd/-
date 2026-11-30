@@ -34,8 +34,8 @@ export function matchesOkpd(purchase, prefixes) {
 /** stage: 1 подача заявок, 2 комиссия, 3 завершена, 4 отменена */
 export function isStillPlayable(purchase) {
   const stage = Number(purchase.stage);
+  // Явно мёртвые
   if (stage === 3 || stage === 4) return false;
-  if (stage && stage !== 1 && stage !== 2) return false;
 
   const deadline = purchase.deadlineAt;
   if (deadline) {
@@ -43,8 +43,7 @@ export function isStillPlayable(purchase) {
     if (!Number.isNaN(t) && t <= Date.now()) return false;
   }
 
-  // Если дедлайна нет — оставляем только явную подачу заявок
-  if (!deadline && stage && stage !== 1) return false;
+  // Без stage/дедлайна — не выкидываем (как в первой рабочей версии показывали шире)
   return true;
 }
 

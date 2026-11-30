@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { config, channelStatus } from "./config.js";
 import { loadState } from "./store.js";
 import { loadFilters, saveFilters, PRESETS } from "./filters.js";
-import { runPoll, startScheduler } from "./poller.js";
+import { runPoll, startPollBackground, isPollRunning, startScheduler } from "./poller.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "..", "public");
@@ -14,7 +14,7 @@ const INDEX_HTML = path.join(PUBLIC, "index.html");
 const app = express();
 app.use(express.json({ limit: "1mb" }));
 
-app.use((req, res, next) => {
+app.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.setHeader("Pragma", "no-cache");
   next();
@@ -44,9 +44,9 @@ function formatMoney(v) {
 function renderListHtml(recent, status) {
   if (!recent?.length) {
     if (status === "running" || status === "waiting") {
-      return "Идёт загрузка… смотри чёрное окно (429 = просто ждём).";
+      return "Идёт загрузка… смотри статус и чёрное окно.";
     }
-    return "Пока пусто — нажми «Проверить сейчас» и подожди 1–3 мин до строки fetched=… в чёрном окне.";
+    return "Пока пусто — нажми «Проверить сейчас» и подожди 1–2 минуты.";
   }
   return recent
     .map((p) => {
@@ -70,7 +70,7 @@ function sendPanel(res) {
   const listHtml = renderListHtml(state.recent || [], state.pollStatus);
   const statusText =
     state.pollStatusText ||
-    (state.lastPollAt ? `Последний опрос: ${state.lastPollAt}` : "Ещё не опрашивали");
+    (state.lastPollAt ? `Последний опрос: ${state.lastPollAt}` : "Нажми «Проверить сейчас»");
 
   html = html
     .replace(
@@ -110,27 +110,25 @@ function sendPanel(res) {
 
 app.get("/", (_req, res) => sendPanel(res));
 app.get("/index.html", (_req, res) => sendPanel(res));
-
 app.use(express.static(PUBLIC, { index: false }));
 
 app.get("/api/health", (_req, res) => {
-  const filters = loadFilters();
   res.json({
     ok: true,
     service: "eis-monitor-kna",
     channels: channelStatus(),
-    filters,
+    filters: loadFilters(),
     presets: Object.fromEntries(
       Object.entries(PRESETS).map(([id, p]) => [id, { label: p.label }])
     ),
     pollIntervalSec: config.pollIntervalSec,
+    pollRunning: isPollRunning(),
     gosplanBase: config.gosplan.baseUrl,
   });
 });
 
 app.get("/api/state", (_req, res) => {
-  const state = loadState();
-  res.json(state);
+  res.json({ ...loadState(), pollRunning: isPollRunning() });
 });
 
 app.get("/api/filters", (_req, res) => {
@@ -157,7 +155,21 @@ app.post("/api/filters/preset/:id", (req, res) => {
   }
 });
 
-app.post("/api/poll", async (req, res) => {
+/** Мгновенный ответ — опрос в фоне. Ждать минуты в HTTP не нужно. */
+app.post("/api/poll", (req, res) => {
+  const notify = req.body?.notify !== false;
+  const seedOnly = Boolean(req.body?.seedOnly);
+  const out = startPollBackground({ notify, seedOnly });
+  res.json({
+    ok: true,
+    async: true,
+    ...out,
+    hint: "Смотри статус и список — они обновятся сами через несколько секунд.",
+  });
+});
+
+/** Синхронный опрос (для скриптов) */
+app.post("/api/poll/wait", async (req, res) => {
   try {
     const notify = req.body?.notify !== false;
     const seedOnly = Boolean(req.body?.seedOnly);
@@ -172,5 +184,6 @@ app.listen(config.port, config.host, () => {
   console.log(`EIS monitor http://127.0.0.1:${config.port}`);
   console.log("channels:", channelStatus());
   console.log("filters:", loadFilters().label);
+  console.log("Нажми в браузере «Проверить сейчас» — сам при старте не долблю API.");
   startScheduler();
 });

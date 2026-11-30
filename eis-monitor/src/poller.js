@@ -12,7 +12,7 @@ function sleep(ms) {
 let pollInFlight = null;
 
 function mapRecent(matched, isFirstRun) {
-  return matched.slice(0, 40).map((p) => ({
+  return matched.slice(0, 50).map((p) => ({
     id: p.id,
     law: p.law,
     purchaseNumber: p.purchaseNumber,
@@ -37,15 +37,27 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
 
   saveState({
     pollStatus: "running",
-    pollStatusText: "Спрашиваю ЕИС… смотри также чёрное окно",
+    pollStatusText: "Спрашиваю ЕИС…",
   });
 
-  // v2test: не больше 1 classifier на запрос → по одному ОКПД
   const jobs = [];
   for (const law of filters.laws) {
     for (const classifier of classifiers) {
       jobs.push({ law, classifier });
     }
+  }
+
+  function publishPartial() {
+    const byId = new Map();
+    for (const p of collected) byId.set(p.id, p);
+    const unique = [...byId.values()];
+    const matchedNow = applyLocalFilters(unique, filters);
+    saveState({
+      lastFetched: unique.length,
+      lastMatched: matchedNow.length,
+      recentReplace: mapRecent(matchedNow, isFirstRun),
+    });
+    return { unique, matchedNow };
   }
 
   for (let i = 0; i < jobs.length; i++) {
@@ -63,21 +75,24 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
         regions: filters.regions,
         classifiers: [classifier],
         limit: config.fetchLimit,
-        onlyActive: filters.onlyActive !== false,
         onWait: (text) => {
-          saveState({
-            pollStatus: "waiting",
-            pollStatusText: text,
-          });
+          saveState({ pollStatus: "waiting", pollStatusText: text });
         },
       });
       collected.push(...batch);
       console.log(`[poll] FZ-${law}/${classifier}: got ${batch.length} rows`);
+      // Сразу в список — не ждём остальные запросы (иначе из‑за 429 пусто)
+      const partial = publishPartial();
+      console.log(`[poll] partial matched=${partial.matchedNow.length}`);
+      saveState({
+        pollStatus: "running",
+        pollStatusText: `Уже ${partial.matchedNow.length} совп. · дальше ФЗ/ОКПД (${i + 1}/${jobs.length})`,
+      });
       if (i < jobs.length - 1) {
-        const pause = config.gosplan.apiKey ? 400 : 9000;
+        const pause = config.gosplan.apiKey ? 400 : 7500;
         saveState({
           pollStatus: "running",
-          pollStatusText: `Пауза ${pause / 1000} с перед следующим запросом…`,
+          pollStatusText: `В списке ${partial.matchedNow.length} шт. Пауза ${pause / 1000} с…`,
         });
         await sleep(pause);
       }
@@ -88,8 +103,9 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
         classifier,
         message: e.message,
         status: e.status,
-        detail: e.body?.detail ?? e.body,
       });
+      // Даже при ошибке следующих — уже найденное остаётся
+      publishPartial();
     }
   }
 
@@ -104,7 +120,7 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
   saveSeen(seen);
 
   const seedCompleted =
-    prevState.seedCompleted || (unique.length > 0 && errors.length === 0) || seedOnly;
+    prevState.seedCompleted || unique.length > 0 || seedOnly;
 
   let notifyResults = [];
   const shouldNotify =
@@ -118,27 +134,25 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
   }
 
   const recentRows = mapRecent(matched, isFirstRun);
-  // Не затираем удачный список, если этот проход пустой из‑за 429/ошибок
-  const keepPrevRecent =
+  const keepPrev =
     recentRows.length === 0 &&
     unique.length === 0 &&
-    Array.isArray(prevState.recent) &&
-    prevState.recent.length > 0;
+    (prevState.recent || []).length > 0;
 
-  const statePatch = {
+  const state = saveState({
     lastPollAt: new Date().toISOString(),
     lastError: errors.length ? errors : null,
     lastNewCount: isFirstRun ? 0 : fresh.length,
     polls: (prevState.polls || 0) + 1,
     lastFetched: unique.length,
-    lastMatched: keepPrevRecent ? prevState.lastMatched : matched.length,
+    lastMatched: keepPrev ? prevState.lastMatched : matched.length,
     seedCompleted: Boolean(seedCompleted),
     pollStatus: "idle",
-    pollStatusText: keepPrevRecent
-      ? `Опрос с ошибками/лимитом. Список не трогал (было ${prevState.recent.length} шт.)`
+    pollStatusText: keepPrev
+      ? `Опрос без данных (лимит). Старый список (${prevState.recent.length}) оставил.`
       : isFirstRun
-        ? `Готово. База: ${matched.length} шт. (уведомлений нет — первый запуск)`
-        : `Готово. Новых: ${fresh.length}, совпало: ${matched.length}`,
+        ? `Готово. Найдено: ${matched.length}. Смотри список сверху.`
+        : `Готово. Новых: ${fresh.length}, всего совпало: ${matched.length}`,
     activeFilters: {
       label: filters.label,
       regions: filters.regions,
@@ -146,20 +160,16 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
       laws: filters.laws,
     },
     channels: channelStatus(),
-  };
+    ...(keepPrev ? {} : { recentReplace: recentRows }),
+  });
 
-  if (!keepPrevRecent) {
-    statePatch.recentReplace = recentRows;
-  }
-
-  const state = saveState(statePatch);
   console.log(
-    `[poll] saved recent=${(state.recent || []).length} matched=${state.lastMatched} status=${state.pollStatusText}`
+    `[poll] fetched=${unique.length} matched=${matched.length} recent=${(state.recent || []).length}`
   );
 
   return {
     fetched: unique.length,
-    matched: keepPrevRecent ? prevState.lastMatched || 0 : matched.length,
+    matched: keepPrev ? prevState.lastMatched || 0 : matched.length,
     newCount: isFirstRun ? 0 : fresh.length,
     seeded: isFirstRun,
     fresh: isFirstRun ? [] : fresh,
@@ -170,7 +180,6 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
   };
 }
 
-/** Один опрос за раз — иначе параллельные проходы затирают список и долбят лимит */
 export function runPoll(opts = {}) {
   if (pollInFlight) {
     console.log("[poll] already running — join existing");
@@ -186,36 +195,38 @@ export function isPollRunning() {
   return Boolean(pollInFlight);
 }
 
+/** Запуск в фоне: HTTP сразу отвечает, результат смотри в /api/state */
+export function startPollBackground(opts = {}) {
+  if (pollInFlight) {
+    return { started: false, running: true, message: "Опрос уже идёт" };
+  }
+  runPoll(opts).catch((e) => {
+    console.error("[poll] background fatal", e);
+    saveState({
+      pollStatus: "idle",
+      pollStatusText: "Ошибка: " + e.message,
+      lastError: [{ message: e.message }],
+    });
+  });
+  return { started: true, running: true, message: "Опрос запущен" };
+}
+
 let timer = null;
 
 export function startScheduler() {
   if (timer) return;
-  const intervalMs = config.gosplan.apiKey
-    ? config.pollIntervalSec * 1000
-    : Math.max(config.pollIntervalSec, 300) * 1000; // тест: не чаще 5 мин
-
-  const tick = async () => {
-    if (pollInFlight) {
-      console.log("[scheduler] skip — poll in flight");
-      return;
-    }
-    try {
-      const result = await runPoll({ notify: true });
+  // Не долбим API при старте — первый опрос только по кнопке.
+  // Автоповтор раз в 10 мин после того, как хотя бы раз опросили.
+  const intervalMs = Math.max(config.pollIntervalSec, 600) * 1000;
+  timer = setInterval(() => {
+    if (pollInFlight) return;
+    const st = loadState();
+    if (!st.seedCompleted && !st.polls) return;
+    runPoll({ notify: true }).then((result) => {
       console.log(
-        `[poll] fetched=${result.fetched} matched=${result.matched} new=${result.newCount}` +
-          (result.errors.length ? ` errors=${JSON.stringify(result.errors)}` : "")
+        `[scheduler] fetched=${result.fetched} matched=${result.matched} new=${result.newCount}`
       );
-    } catch (e) {
-      console.error("[poll] fatal", e);
-      saveState({
-        lastError: [{ message: e.message }],
-        lastPollAt: new Date().toISOString(),
-        pollStatus: "idle",
-        pollStatusText: "Ошибка: " + e.message,
-      });
-    }
-  };
-  setTimeout(tick, 5000);
-  timer = setInterval(tick, intervalMs);
-  console.log(`[scheduler] every ${intervalMs / 1000}s`);
+    }).catch((e) => console.error("[scheduler]", e.message));
+  }, intervalMs);
+  console.log(`[scheduler] every ${intervalMs / 1000}s (first run = button only)`);
 }

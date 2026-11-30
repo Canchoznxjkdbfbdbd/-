@@ -106,9 +106,9 @@
       <ol>
         <li>Выбери пресет или поправь поля ниже (гео / ОКПД / слова направления).</li>
         <li>Нажми <em>Сохранить фильтры</em>.</li>
-        <li><em>Проверить сейчас</em> — первый раз только запомнит базу; дальше придут только новые.</li>
-        <li>По умолчанию видны только тендеры, где ещё идёт подача заявок (не архив).</li>
-        <li>В чёрном окне <code>429</code> — не поломка: API просит подождать (лимит 10 запросов/мин). Жди 1–3 мин.</li>
+        <li><em>Проверить сейчас</em> — запускает опрос. Через 1–2 мин список сверху заполнится.</li>
+        <li>Галочка «только подача заявок» отсекает завершённые (можно снять).</li>
+        <li>В чёрном окне <code>429</code> — не поломка, ждём лимит API.</li>
         <li>Новые закупки сами уходят в Telegram / почту / WhatsApp (если ключи подключены).</li>
       </ol>
     </div>
@@ -346,13 +346,11 @@
 
     $("btn-poll").onclick = async () => {
       $("btn-poll").disabled = true;
+      setText("poll-status", "Запускаю опрос…");
       setText(
         "err",
-        "Спрашиваю ЕИС… 1–3 мин при лимите API. Список внизу обновится сам. Чёрное окно не закрывай."
+        "Опрос пошёл. Жди 1–2 мин. Список сверху обновится сам. Чёрное окно не закрывай."
       );
-      const tick = setInterval(() => {
-        loadState().catch(() => {});
-      }, 2000);
       try {
         const r = await fetch("/api/poll", {
           method: "POST",
@@ -360,18 +358,30 @@
           body: JSON.stringify({ notify: true }),
         }).then((x) => x.json());
         if (r.error) throw new Error(r.error);
-        if (r.recent) renderRecent(r.recent, "idle");
-        setText(
-          "err",
-          r.seeded
-            ? `Готово. База: ${r.matched} шт. вниз в списке. Уведомлений нет — это первый запуск.`
-            : `Готово. Новых: ${r.newCount}, совпало: ${r.matched}. Смотри список внизу.`
-        );
-        await loadState();
+        setText("poll-status", r.message || "Опрос идёт…");
+        // Ждём завершения через state, не держим HTTP минутами
+        const started = Date.now();
+        const tick = setInterval(async () => {
+          try {
+            const s = await loadState();
+            if (s.pollStatus === "idle" && Date.now() - started > 1500) {
+              clearInterval(tick);
+              $("btn-poll").disabled = false;
+              setText(
+                "err",
+                `Готово. Совпало: ${s.lastMatched ?? 0}. Смотри список сверху.`
+              );
+            }
+          } catch {
+            /* ignore */
+          }
+        }, 1500);
+        setTimeout(() => {
+          clearInterval(tick);
+          $("btn-poll").disabled = false;
+        }, 10 * 60 * 1000);
       } catch (e) {
         setText("err", e.message);
-      } finally {
-        clearInterval(tick);
         $("btn-poll").disabled = false;
       }
     };
