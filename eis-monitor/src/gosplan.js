@@ -25,7 +25,8 @@ export async function fetchPurchases({
   limit,
   publishedAfter,
   onlyActive = true,
-  retries = 4,
+  retries = 5,
+  onWait,
 }) {
   const params = {
     limit,
@@ -62,8 +63,17 @@ export async function fetchPurchases({
     }
 
     if (res.status === 429 && attempt <= retries) {
-      const waitMs = 8_000 * attempt;
+      // Тестовый API: ~10 запросов/мин — это не поломка, просто ждём
+      const waitMs = Math.min(60_000, 12_000 * attempt);
+      const text = `Лимит API (не ошибка). Жду ${Math.round(waitMs / 1000)} с… попытка ${attempt}/${retries}`;
       console.warn(`[gosplan] 429 on ${law}, wait ${waitMs}ms (try ${attempt}/${retries})`);
+      if (typeof onWait === "function") {
+        try {
+          onWait(text);
+        } catch {
+          /* ignore */
+        }
+      }
       await sleep(waitMs);
       continue;
     }

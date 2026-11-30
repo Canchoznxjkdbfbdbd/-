@@ -108,6 +108,7 @@
         <li>Нажми <em>Сохранить фильтры</em>.</li>
         <li><em>Проверить сейчас</em> — первый раз только запомнит базу; дальше придут только новые.</li>
         <li>По умолчанию видны только тендеры, где ещё идёт подача заявок (не архив).</li>
+        <li>В чёрном окне <code>429</code> — не поломка: API просит подождать (лимит 10 запросов/мин). Жди 1–3 мин.</li>
         <li>Новые закупки сами уходят в Telegram / почту / WhatsApp (если ключи подключены).</li>
       </ol>
     </div>
@@ -119,9 +120,10 @@
     </div>
 
     <div class="card">
-      <h2>Каналы уведомлений</h2>
-      <div id="channels"></div>
+      <h2>Статус опроса</h2>
+      <div id="poll-status" class="ok">Загрузка…</div>
       <div class="meta" id="mode"></div>
+      <div id="channels"></div>
       <div class="row">
         <button id="btn-poll" type="button">Проверить сейчас</button>
         <button id="btn-refresh" class="secondary" type="button">Обновить статус</button>
@@ -249,18 +251,28 @@
       $("s-polls").textContent = s.polls ?? 0;
       $("s-new").textContent = s.lastNewCount ?? 0;
       $("s-matched").textContent = s.lastMatched ?? "—";
+      const st = s.pollStatusText || (s.pollStatus === "running" ? "Идёт опрос…" : "");
+      if (st) $("poll-status").textContent = st;
+      else if (s.lastPollAt) $("poll-status").textContent = "Готово. Последний опрос: " + s.lastPollAt;
+      else $("poll-status").textContent = "Ещё не опрашивали — нажми «Проверить сейчас».";
       if (s.lastError) {
         const parts = (Array.isArray(s.lastError) ? s.lastError : [s.lastError]).map((e) => {
           if (typeof e === "string") return e;
           const who = e.classifier ? `ФЗ-${e.law}/${e.classifier}` : e.law ? `ФЗ-${e.law}` : "";
-          return `${who} ${e.message || JSON.stringify(e)}`.trim();
+          const msg = String(e.message || JSON.stringify(e));
+          if (/429|rate limit/i.test(msg)) {
+            return `${who} лимит API — ждём и повторяем`.trim();
+          }
+          return `${who} ${msg}`.trim();
         });
-        $("err").textContent = "Ошибки: " + parts.join(" · ");
-      } else $("err").textContent = s.lastPollAt ? "Последний опрос: " + s.lastPollAt : "";
+        $("err").textContent = "Заметки: " + parts.join(" · ");
+      } else $("err").textContent = "";
       const recent = s.recent || [];
       if (!recent.length) {
         $("list").textContent =
-          "Пока пусто — сохрани фильтры и нажми «Проверить сейчас».";
+          s.pollStatus === "running" || s.pollStatus === "waiting"
+            ? "Идёт загрузка… смотри статус сверху и чёрное окно."
+            : "Пока пусто — сохрани фильтры и нажми «Проверить сейчас».";
         return;
       }
       $("list").innerHTML = recent
@@ -339,6 +351,9 @@
     loadHealth().then(loadState).catch((e) => {
       $("err").textContent = e.message;
     });
+    setInterval(() => {
+      loadState().catch(() => {});
+    }, 3000);
   </script>
 </body>
 </html>

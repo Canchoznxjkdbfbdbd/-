@@ -47,11 +47,23 @@ export async function runPoll({ notify = true, seedOnly = false } = {}) {
         classifiers: [classifier],
         limit: config.fetchLimit,
         onlyActive: filters.onlyActive !== false,
+        onWait: (text) => {
+          saveState({
+            pollStatus: "waiting",
+            pollStatusText: text,
+          });
+        },
       });
       collected.push(...batch);
       console.log(`[poll] FZ-${law}/${classifier}: got ${batch.length} rows`);
       if (i < jobs.length - 1) {
-        await sleep(config.gosplan.apiKey ? 400 : 6500);
+        // без ключа: не чаще ~6–7 запросов/мин, иначе 429
+        const pause = config.gosplan.apiKey ? 400 : 9000;
+        saveState({
+          pollStatus: "running",
+          pollStatusText: `Пауза ${pause / 1000} с перед следующим запросом…`,
+        });
+        await sleep(pause);
       }
     } catch (e) {
       console.error(`[poll] FZ-${law}/${classifier} error:`, e.message);
