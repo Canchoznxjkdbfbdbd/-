@@ -27,12 +27,13 @@ if not exist ".env" (
 )
 
 echo.
-echo Starting server...
-echo Open browser: http://127.0.0.1:8787
+echo Starting server at http://127.0.0.1:8787
 echo Keep this window OPEN.
 echo.
 
-start "" "http://127.0.0.1:8787"
+rem Open browser a few seconds after server starts (new window)
+start /b cmd /c "timeout /t 4 /nobreak >nul & start http://127.0.0.1:8787/?v=%RANDOM%"
+
 node src\index.js
 echo.
 echo Server stopped.

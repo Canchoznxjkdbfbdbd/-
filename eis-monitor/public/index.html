@@ -120,6 +120,11 @@
     </div>
 
     <div class="card">
+      <h2>Последние совпадения</h2>
+      <div id="list" class="meta"><!--EIS_LIST-->Загрузка…<!--/EIS_LIST--></div>
+    </div>
+
+    <div class="card">
       <h2>Статус опроса</h2>
       <div id="poll-status" class="ok">Загрузка…</div>
       <div class="meta" id="mode"></div>
@@ -168,11 +173,6 @@
         <button id="btn-save" type="button">Сохранить фильтры</button>
       </div>
       <div id="save-msg" class="ok"></div>
-    </div>
-
-    <div class="card">
-      <h2>Последние совпадения</h2>
-      <div id="list" class="meta">Загрузка…</div>
     </div>
   </div>
 
@@ -375,6 +375,17 @@
         $("btn-poll").disabled = false;
       }
     };
+
+    // Данные уже могут быть вшиты сервером — показываем сразу
+    if (window.__EIS_BOOT__?.state) {
+      const boot = window.__EIS_BOOT__.state;
+      setText("s-polls", String(boot.polls ?? 0));
+      setText("s-new", String(boot.lastNewCount ?? 0));
+      setText("s-matched", String(boot.lastMatched ?? "—"));
+      if (boot.pollStatusText) setText("poll-status", boot.pollStatusText);
+      renderRecent(boot.recent || [], boot.pollStatus);
+      if (window.__EIS_BOOT__.filters) fillForm(window.__EIS_BOOT__.filters);
+    }
 
     loadState()
       .then(() => loadHealth().catch(() => {}))

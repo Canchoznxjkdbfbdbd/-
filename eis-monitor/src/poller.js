@@ -153,6 +153,9 @@ async function runPollUnlocked({ notify = true, seedOnly = false } = {}) {
   }
 
   const state = saveState(statePatch);
+  console.log(
+    `[poll] saved recent=${(state.recent || []).length} matched=${state.lastMatched} status=${state.pollStatusText}`
+  );
 
   return {
     fetched: unique.length,
