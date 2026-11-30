@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!--EIS_META-->
+  <title>ЕИС монитор — КнА</title>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --card: #fff;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --accent: #0f766e;
+      --line: #d6d3d1;
+      --warn: #9a3412;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: linear-gradient(180deg, #dbeafe 0%, var(--bg) 40%);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 56px; }
+    h1 { margin: 0 0 6px; font-size: 1.55rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; }
+    .sub { color: var(--muted); margin: 0 0 18px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+    .stat, .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .stat .v { font-size: 1.35rem; font-weight: 700; }
+    .stat .l { color: var(--muted); font-size: 0.85rem; }
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      font-size: 0.8rem;
+      margin: 0 6px 6px 0;
+    }
+    .pill.off { background: #f5f5f4; color: var(--muted); }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    label.check {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      color: var(--ink);
+      margin: 14px 0 4px;
+      cursor: pointer;
+    }
+    label.check input { width: auto; margin-top: 3px; }
+    input, textarea, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      font: inherit;
+      background: #fff;
+    }
+    textarea { min-height: 88px; resize: vertical; }
+    button, .btn {
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 12px 16px;
+      cursor: pointer;
+      font-size: 1rem;
+      text-decoration: none;
+      display: inline-block;
+    }
+    button.secondary, .btn.secondary { background: #44403c; }
+    button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .item { border-top: 1px solid var(--line); padding: 12px 0; }
+    .item:first-child { border-top: 0; }
+    .item a { color: var(--accent); word-break: break-all; }
+    .meta { color: var(--muted); font-size: 0.85rem; }
+    .err { color: var(--warn); font-size: 0.9rem; margin-top: 8px; }
+    .ok { color: #115e59; font-size: 0.95rem; margin: 8px 0; font-weight: 600; }
+    .help {
+      background: #ecfeff;
+      border: 1px solid #a5f3fc;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .help ol { margin: 8px 0 0; padding-left: 18px; }
+    .big-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 0; }
+    .big-actions button, .big-actions .btn { font-size: 1.05rem; padding: 14px 18px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ЕИС монитор — Комсомольск и районы</h1>
+    <p class="sub">Только КнА и окрестности. Кнопки работают даже если скрипты браузера молчат.</p>
+
+    <div class="help">
+      <strong>Как пользоваться</strong>
+      <ol>
+        <li>Нажми <em>Проверить сейчас</em> — в чёрном окне должны появиться строки <code>[http]</code> и <code>[poll]</code>.</li>
+        <li>Подожди 10–40 сек. Страница сама обновится, список сверху заполнится.</li>
+        <li>Не жми кнопку каждые 2 секунды — будет лимит API (429).</li>
+        <li>Гео: Комсомольск и районы. Пустое гео = весь край (не надо).</li>
+      </ol>
+    </div>
+
+    <!--EIS_FLASH-->
+
+    <div class="grid">
+      <div class="stat"><div class="v" id="s-polls">—</div><div class="l">опросов</div></div>
+      <div class="stat"><div class="v" id="s-new">—</div><div class="l">новых</div></div>
+      <div class="stat"><div class="v" id="s-matched">—</div><div class="l">совпало</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Последние совпадения (КнА / районы)</h2>
+      <div id="list" class="meta"><!--EIS_LIST-->Загрузка…<!--/EIS_LIST--></div>
+    </div>
+
+    <div class="card">
+      <h2>Действия</h2>
+      <div id="poll-status" class="ok">—</div>
+      <div class="big-actions">
+        <form method="POST" action="/go/poll" style="display:inline">
+          <button type="submit">Проверить сейчас</button>
+        </form>
+        <a class="btn secondary" href="/go/refresh">Обновить список</a>
+      </div>
+      <p class="meta">После «Проверить сейчас» смотри чёрное окно: должна быть строка <code>[http] >>> кнопка Проверить сейчас</code></p>
+    </div>
+
+    <div class="card">
+      <h2>Направление и география</h2>
+      <form method="POST" action="/api/filters">
+        <input type="hidden" name="_form" value="1" />
+
+        <label>Пресет</label>
+        <div class="row">
+          <form method="POST" action="/api/filters/preset/kna_stroi">
+            <input type="hidden" name="_form" value="1" />
+            <button class="ghost" type="submit">КнА + районы</button>
+          </form>
+          <form method="POST" action="/api/filters/preset/kna_only43">
+            <input type="hidden" name="_form" value="1" />
+            <button class="ghost" type="submit">КнА · ОКПД 43</button>
+          </form>
+        </div>
+
+        <label>Название профиля</label>
+        <input name="label" id="f-label" />
+
+        <label>Регионы (27 = Хабаровский край)</label>
+        <input name="regions" id="f-regions" />
+
+        <label>ОКПД2 (без 41)</label>
+        <input name="okpdPrefixes" id="f-okpd" />
+
+        <label>Законы</label>
+        <input name="laws" id="f-laws" />
+
+        <label>Гео — Комсомольск и районы (обязательно для отсечения Амурской области и т.п.)</label>
+        <textarea name="geoKeywords" id="f-geo"></textarea>
+
+        <label>Слова направления (можно пусто)</label>
+        <textarea name="directionKeywords" id="f-dir"></textarea>
+
+        <label class="check">
+          <input type="checkbox" name="onlyActive" id="f-active" value="true" checked />
+          Только тендеры с ещё открытой подачей / не завершённые
+        </label>
+
+        <div class="row">
+          <button type="submit">Сохранить фильтры</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!--EIS_FILTER_VALUES-->
+  <script>
+    (function () {
+      var f = window.__FILTERS__;
+      if (!f) return;
+      function set(id, v) {
+        var el = document.getElementById(id);
+        if (el) el.value = v || "";
+      }
+      function join(a) { return (a || []).join(", "); }
+      set("f-label", f.label);
+      set("f-regions", join(f.regions));
+      set("f-okpd", join(f.okpdPrefixes));
+      set("f-laws", join(f.laws));
+      set("f-geo", join(f.geoKeywords));
+      set("f-dir", join(f.directionKeywords));
+      var a = document.getElementById("f-active");
+      if (a) a.checked = f.onlyActive !== false;
+
+      // flash из ?flash=
+      var m = /[?&]flash=([^&]+)/.exec(location.search);
+      if (m) {
+        var box = document.createElement("div");
+        box.className = "ok";
+        box.textContent = decodeURIComponent(m[1].replace(/\+/g, " "));
+        var help = document.querySelector(".help");
+        if (help) help.after(box);
+      }
+    })();
+  </script>
+</body>
+</html>
