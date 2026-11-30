@@ -18,20 +18,33 @@ export async function runPoll({ notify = true, seedOnly = false } = {}) {
   const collected = [];
   const errors = [];
 
-  for (const law of filters.laws) {
+  saveState({
+    pollStatus: "running",
+    pollStatusText: "Спрашиваю ЕИС… смотри также чёрное окно",
+  });
+
+  for (let i = 0; i < filters.laws.length; i++) {
+    const law = filters.laws[i];
     try {
-      // One classifier per request to stay within rate limits / param caps
-      for (const classifier of classifiers) {
-        const batch = await fetchPurchases({
-          law,
-          regions: filters.regions,
-          classifiers: [classifier],
-          limit: config.fetchLimit,
-        });
-        collected.push(...batch);
-        await sleep(config.gosplan.apiKey ? 300 : 7000);
+      console.log(`[poll] FZ-${law}: regions=${filters.regions.join(",")} okpd=${classifiers.join(",")}`);
+      saveState({
+        pollStatus: "running",
+        pollStatusText: `Загружаю ФЗ-${law} (${i + 1}/${filters.laws.length})…`,
+      });
+      // All OKPD prefixes in one request (API allows several classifier=)
+      const batch = await fetchPurchases({
+        law,
+        regions: filters.regions,
+        classifiers,
+        limit: config.fetchLimit,
+      });
+      collected.push(...batch);
+      console.log(`[poll] FZ-${law}: got ${batch.length} rows`);
+      if (i < filters.laws.length - 1) {
+        await sleep(config.gosplan.apiKey ? 400 : 3500);
       }
     } catch (e) {
+      console.error(`[poll] FZ-${law} error:`, e.message);
       errors.push({ law, message: e.message, status: e.status });
     }
   }
@@ -69,6 +82,10 @@ export async function runPoll({ notify = true, seedOnly = false } = {}) {
     lastFetched: unique.length,
     lastMatched: matched.length,
     seedCompleted: Boolean(seedCompleted),
+    pollStatus: "idle",
+    pollStatusText: isFirstRun
+      ? `Готово. База: ${matched.length} шт. (уведомлений нет — первый запуск)`
+      : `Готово. Новых: ${fresh.length}, совпало: ${matched.length}`,
     activeFilters: {
       label: filters.label,
       regions: filters.regions,

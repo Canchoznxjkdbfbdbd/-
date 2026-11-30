@@ -51,7 +51,7 @@ export async function fetchPurchases({
     }
 
     if (res.status === 429 && attempt <= retries) {
-      const waitMs = 15_000 * attempt;
+      const waitMs = 8_000 * attempt;
       console.warn(`[gosplan] 429 on ${law}, wait ${waitMs}ms (try ${attempt}/${retries})`);
       await sleep(waitMs);
       continue;

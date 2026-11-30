@@ -289,7 +289,11 @@
 
     $("btn-poll").onclick = async () => {
       $("btn-poll").disabled = true;
-      $("err").textContent = "Опрашиваю ЕИС… это может занять минуту";
+      $("err").textContent =
+        "Спрашиваю ЕИС… 30–90 сек. Результат появится ЗДЕСЬ внизу («Последние совпадения») и цифры сверху. Чёрное окно не закрывай.";
+      const tick = setInterval(() => {
+        loadState().catch(() => {});
+      }, 2000);
       try {
         const r = await fetch("/api/poll", {
           method: "POST",
@@ -298,12 +302,13 @@
         }).then((x) => x.json());
         if (r.error) throw new Error(r.error);
         $("err").textContent = r.seeded
-          ? `База заложена: ${r.matched} совпадений, уведомлений нет (первый запуск).`
-          : `Готово: новых ${r.newCount}, совпало ${r.matched}.`;
+          ? `Готово. База: ${r.matched} шт. вниз в списке. Уведомлений нет — это первый запуск.`
+          : `Готово. Новых: ${r.newCount}. Смотри список внизу.`;
         await loadState();
       } catch (e) {
         $("err").textContent = e.message;
       } finally {
+        clearInterval(tick);
         $("btn-poll").disabled = false;
       }
     };
